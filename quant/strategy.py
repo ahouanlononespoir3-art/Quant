@@ -49,6 +49,8 @@ class MACrossoverStrategy(Strategy):
     Long quand la MA courte est au-dessus de la MA longue, court sinon.
     """
 
+    risk_profile = "ma"
+
     def __init__(self, data: pd.DataFrame, short_window: int = 20,
                  long_window: int = 50):
         super().__init__(data)
@@ -69,12 +71,15 @@ class MACrossoverStrategy(Strategy):
 class RSIReversionStrategy(Strategy):
     """Réversion à la moyenne via le RSI de Wilder.
 
-    Se place long lorsque le RSI est sous `oversold` et couvre la position
-    lorsque le RSI repasse au-dessus de 50 (méandreur de réversion propre).
+    Se place long en survente et short en surachat; ferme les positions au
+    retour au niveau de sortie.
     """
 
+    risk_profile = "rsi"
+
     def __init__(self, data: pd.DataFrame, period: int = 14,
-                 oversold: float = 30.0, exit_level: float = 50.0):
+                 oversold: float = 30.0, exit_level: float = 50.0,
+                 overbought: float = 70.0):
         super().__init__(data)
         close = data["close"]
         delta = close.diff()
@@ -85,14 +90,79 @@ class RSIReversionStrategy(Strategy):
         rs = avg_gain / avg_loss.replace(0, np.nan)
         self.rsi = 100 - (100 / (1 + rs))
         self.oversold = oversold
+        self.overbought = overbought
         self.exit_level = exit_level
 
     def next_signal(self) -> int:
         r = self.rsi.iloc[self.i]
         if pd.isna(r):
             return 0
+        if self.position == 1:
+            return 0 if r > self.exit_level else 1
+        if self.position == -1:
+            return 0 if r < self.exit_level else -1
         if r < self.oversold:  # achat (réversion)
             return 1
-        if self.position == 1 and r > self.exit_level:  # sortie longue
-            return 0
+        if r > self.overbought:  # vente (réversion)
+            return -1
         return 0
+
+
+class RSIMACrossoverStrategy(Strategy):
+    """Signal RSI confirmé par la tendance ou le croisement des moyennes."""
+
+    risk_profile = "combined"
+
+    def __init__(self, data: pd.DataFrame, rsi_period: int = 14,
+                 oversold: float = 30.0, overbought: float = 70.0,
+                 short_window: int = 20, long_window: int = 50):
+        super().__init__(data)
+        close = data["close"]
+        delta = close.diff()
+        gain = delta.clip(lower=0)
+        loss = (-delta).clip(lower=0)
+        avg_gain = gain.ewm(alpha=1 / rsi_period, adjust=False).mean()
+        avg_loss = loss.ewm(alpha=1 / rsi_period, adjust=False).mean()
+        rs = avg_gain / avg_loss.replace(0, np.nan)
+        self.rsi = 100 - (100 / (1 + rs))
+        self.oversold = oversold
+        self.overbought = overbought
+        self.short_ma = close.rolling(short_window).mean()
+        self.long_ma = close.rolling(long_window).mean()
+
+    def next_signal(self) -> int:
+        rsi_value = self.rsi.iloc[self.i]
+        short_ma = self.short_ma.iloc[self.i]
+        long_ma = self.long_ma.iloc[self.i]
+        if pd.isna(rsi_value) or pd.isna(short_ma) or pd.isna(long_ma):
+            return self.position
+
+        rsi_direction = 0
+        ma_direction = 0
+        if self.i > 0:
+            previous_rsi = self.rsi.iloc[self.i - 1]
+            previous_short = self.short_ma.iloc[self.i - 1]
+            previous_long = self.long_ma.iloc[self.i - 1]
+            if not pd.isna(previous_rsi):
+                if previous_rsi >= self.oversold and rsi_value < self.oversold:
+                    rsi_direction = 1
+                elif previous_rsi <= self.overbought and rsi_value > self.overbought:
+                    rsi_direction = -1
+            if not pd.isna(previous_short) and not pd.isna(previous_long):
+                if previous_short <= previous_long and short_ma > long_ma:
+                    ma_direction = 1
+                elif previous_short >= previous_long and short_ma < long_ma:
+                    ma_direction = -1
+
+        candidates = [direction for direction in (rsi_direction, ma_direction) if direction]
+        if not candidates or any(direction != candidates[0] for direction in candidates):
+            return self.position
+
+        direction = candidates[0]
+        ma_trend = 1 if short_ma > long_ma else -1
+        rsi_confirms = rsi_value < self.oversold if direction > 0 else \
+            rsi_value > self.overbought
+        combined = len(candidates) > 1 or \
+            (rsi_direction == direction and ma_trend == direction) or \
+            (ma_direction == direction and rsi_confirms)
+        return direction if combined else self.position
