@@ -24,6 +24,7 @@ h1 span{color:var(--blue)}
 .dot.on{background:var(--green);animation:pulse 1.4s infinite}
 @keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .grid{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(320px,.9fr);gap:18px}
+.grid>div{min-width:0}
 @media(max-width:900px){.grid{grid-template-columns:1fr}}
 .card{background:linear-gradient(145deg,rgba(18,27,42,.98),rgba(14,21,34,.98));border:1px solid var(--border);border-radius:15px;padding:clamp(14px,2vw,20px);margin-bottom:16px;box-shadow:0 12px 30px rgba(0,0,0,.16)}
 .card h2{font-size:12px;font-weight:700;color:#c0ccdf;text-transform:uppercase;letter-spacing:.8px;margin-bottom:13px}
@@ -99,7 +100,7 @@ canvas{width:100%;display:block}
   .market-toolbar{grid-template-columns:1fr 1fr}
   .market-toolbar select{grid-column:1/-1}
   .market-toolbar button{width:100%;padding:10px 7px;font-size:12px}
-  #markets{grid-template-columns:1fr 1fr;gap:7px}
+  #markets{grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
   .mkt{align-items:flex-start;flex-direction:column;padding:10px}
   .mkt .mkt-price{width:100%;align-items:flex-start;flex-direction:row;justify-content:space-between}
   .bt-controls{grid-template-columns:1fr 1fr}
