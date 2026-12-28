@@ -1,0 +1,614 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QUANT · Dashboard de Trading Live (Deriv)</title>
+<style>
+:root {
+  --bg:#0b0e14; --panel:#131722; --panel2:#1a212e; --border:#1e2530;
+  --text:#e6eaf2; --dim:#8b93a7; --green:#26a69a; --red:#ef5350;
+  --blue:#42a5f5; --yellow:#ffb300; --purple:#ab47bc; --mono:'SF Mono',Consolas,monospace;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{font-family:'Segoe UI',system-ui,sans-serif;background:var(--bg);color:var(--text);padding:16px}
+h1{font-size:20px;font-weight:700}
+h1 span{color:var(--blue)}
+.top{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--border)}
+.chip{display:inline-flex;align-items:center;gap:7px;padding:5px 12px;border-radius:20px;background:var(--panel);font-size:12px;border:1px solid var(--border)}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--red)}
+.dot.on{background:var(--green);animation:pulse 1.4s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.grid{display:grid;grid-template-columns:1.4fr 1fr;gap:14px}
+@media(max-width:900px){.grid{grid-template-columns:1fr}}
+.card{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;margin-bottom:14px}
+.card h2{font-size:12px;font-weight:600;color:var(--dim);text-transform:uppercase;letter-spacing:.6px;margin-bottom:10px}
+.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+select,input,button{background:var(--panel2);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:7px 10px;font-size:13px;font-family:inherit}
+button{cursor:pointer;font-weight:600;transition:.15s}
+button:hover{border-color:var(--blue);color:var(--blue)}
+button.primary{background:var(--blue);color:#08121f;border-color:var(--blue)}
+button.primary:hover{background:#5fb4ff}
+button.danger{border-color:var(--red);color:var(--red)}
+button.danger:hover{background:rgba(239,83,80,.1)}
+table{width:100%;border-collapse:collapse;font-size:13px}
+th{text-align:left;color:var(--dim);padding:7px 6px;border-bottom:1px solid var(--border);font-size:10px;text-transform:uppercase;letter-spacing:.4px;font-weight:600}
+td{padding:7px 6px;border-bottom:1px solid var(--border);font-family:var(--mono);font-size:12px}
+tr:last-child td{border-bottom:none}
+.mono{font-family:var(--mono)}
+.pos{color:var(--green)}.neg{color:var(--red)}
+.badge{padding:2px 7px;border-radius:4px;font-size:10px;font-weight:700;font-family:inherit}
+.badge.long{background:rgba(38,166,154,.16);color:var(--green)}
+.badge.short{background:rgba(239,83,80,.16);color:var(--red)}
+.badge.flat{background:rgba(139,147,167,.14);color:var(--dim)}
+.mkt{display:flex;justify-content:space-between;align-items:center;padding:8px 10px;border-radius:7px;background:var(--panel2);margin-bottom:6px;cursor:pointer;border:1px solid transparent}
+.mkt.sel{border-color:var(--blue)}
+.mkt .sym{font-weight:700;font-size:13px}
+.mkt .px{font-family:var(--mono);font-size:13px}
+.mkt .chg{font-family:var(--mono);font-size:11px;min-width:64px;text-align:right}
+.sig{padding:9px 11px;border-left:3px solid var(--blue);background:rgba(66,165,245,.06);border-radius:0 6px 6px 0;margin-bottom:7px;font-size:12px}
+.sig.long{border-left-color:var(--green);background:rgba(38,166,154,.07)}
+.sig.short{border-left-color:var(--red);background:rgba(239,83,80,.07)}
+.sig .sh{display:flex;justify-content:space-between;align-items:center}
+.sig .t{color:var(--dim);font-size:10px}
+.sig .r{color:var(--dim);font-size:11px;margin-top:3px}
+canvas{width:100%;display:block}
+.empty{color:var(--dim);font-style:italic;text-align:center;padding:16px;font-size:12px}
+.kpi{display:flex;gap:16px;flex-wrap:wrap}
+.kpi .it{flex:1;min-width:90px}
+.kpi .l{font-size:10px;color:var(--dim);text-transform:uppercase}
+.kpi .v{font-size:20px;font-weight:700;font-family:var(--mono)}
+#log{max-height:170px;overflow-y:auto;font-family:var(--mono);font-size:11px}
+.log-line{padding:2px 0;color:var(--dim)}
+.log-line.ok{color:var(--green)}.log-line.err{color:var(--red)}
+.spinner{display:inline-block;width:14px;height:14px;border:2px solid var(--border);border-top-color:var(--blue);border-radius:50%;animation:spin .8s linear infinite;vertical-align:middle}
+@keyframes spin{to{transform:rotate(360deg)}}
+.tag{font-size:10px;color:var(--dim);border:1px solid var(--border);border-radius:4px;padding:1px 6px}
+</style>
+</head>
+<body>
+
+<div class="top">
+  <h1>QUANT <span>·</span> Trading Live</h1>
+  <div class="row">
+    <div class="chip"><div class="dot" id="wsDot"></div><span id="wsText">Deriv déconnecté</span></div>
+    <div class="chip" id="apiChip">API</div>
+  </div>
+</div>
+
+<div class="grid">
+  <!-- COLONNE GAUCHE -->
+  <div>
+    <div class="card">
+      <h2>Marchés synthétiques <span class="tag" id="mktCount">0</span></h2>
+      <div class="row" style="margin-bottom:10px">
+        <select id="familySelect">
+          <option value="Volatility">Volatility (R_)</option>
+          <option value="Step Index">Step Index</option>
+          <option value="Jump">Jump (JD)</option>
+          <option value="Crash/Boom">Crash/Boom</option>
+          <option value="HF Index">High-Frequency</option>
+        </select>
+        <button id="btnSubscribe" class="primary">Souscrire aux ticks</button>
+        <button id="btnUnsub">Arrêter</button>
+      </div>
+      <div id="markets"></div>
+    </div>
+
+    <div class="card">
+      <h2>Graphique live <span class="tag" id="chartSym">—</span></h2>
+      <canvas id="priceChart" height="260"></canvas>
+      <div class="row" style="margin-top:8px;font-size:11px;color:var(--dim)">
+        <span style="color:var(--blue)">━ Prix</span>
+        <span style="color:var(--yellow)">━ SMA20</span>
+        <span style="color:var(--purple)">━ SMA50</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Backtest historique (API Serverless)</h2>
+      <div class="row">
+        <select id="btSymbol"></select>
+        <select id="btStrategy">
+          <option value="rsi_reversion">RSI Réversion</option>
+          <option value="croisement_ma">MA Crossover</option>
+        </select>
+        <select id="btGran">
+          <option value="3600">1 h</option>
+          <option value="300">5 min</option>
+          <option value="900">15 min</option>
+          <option value="14400">4 h</option>
+          <option value="86400">1 j</option>
+        </select>
+        <input id="btCount" type="number" value="2000" min="200" max="5000" style="width:80px">
+        <button id="btnBacktest" class="primary">Lancer backtest</button>
+      </div>
+      <div id="btResult" style="margin-top:12px"><div class="empty">Lance un backtest pour voir les métriques</div></div>
+    </div>
+  </div>
+
+  <!-- COLONNE DROITE -->
+  <div>
+    <div class="card">
+      <h2>Équité & Positions</h2>
+      <div class="kpi">
+        <div class="it"><div class="l">Équité</div><div class="v" id="equity">10000.00</div></div>
+        <div class="it"><div class="l">PnL réalisé</div><div class="v" id="realized">0.00</div></div>
+        <div class="it"><div class="l">Positions</div><div class="v" id="nPos">0</div></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Paramètres stratégie live</h2>
+      <div class="row">
+        <label style="font-size:12px;color:var(--dim)">RSI période
+          <input id="rsiPeriod" type="number" value="14" min="2" max="100" style="width:64px;margin-left:4px"></label>
+        <label style="font-size:12px;color:var(--dim)">Survente
+          <input id="rsiOversold" type="number" value="30" min="5" max="50" style="width:60px;margin-left:4px"></label>
+        <label style="font-size:12px;color:var(--dim)">Surachat
+          <input id="rsiOverbought" type="number" value="70" min="50" max="95" style="width:60px;margin-left:4px"></label>
+        <label style="font-size:12px;color:var(--dim)">Sortie
+          <input id="rsiExit" type="number" value="50" min="30" max="80" style="width:60px;margin-left:4px"></label>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <label style="font-size:12px;color:var(--dim)">SMA courte
+          <input id="maShort" type="number" value="20" min="2" max="200" style="width:64px;margin-left:4px"></label>
+        <label style="font-size:12px;color:var(--dim)">SMA longue
+          <input id="maLong" type="number" value="50" min="5" max="500" style="width:64px;margin-left:4px"></label>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Positions ouvertes</h2>
+      <div id="positions"><div class="empty">Aucune position ouverte</div></div>
+    </div>
+
+    <div class="card">
+      <h2>Signaux générés</h2>
+      <div id="signals" style="max-height:260px;overflow-y:auto"><div class="empty">En attente de signaux…</div></div>
+    </div>
+
+    <div class="card">
+      <h2>Journal</h2>
+      <div id="log"></div>
+    </div>
+  </div>
+</div>
+
+<script>
+"use strict";
+/* ════════════════════════════════════════════════════════════════════════════
+   CONFIG
+   ════════════════════════════════════════════════════════════════════════════ */
+const WS_URL = "wss://ws.derivws.com/websockets/v3?app_id=1089";
+/* Base de l'API : par défaut même origine (déploiement Vercel).
+   Pour GitHub Pages (frontend statique), définir window.API_BASE
+   dans un config.js ou via ?api=https://mon-app.vercel.app */
+const API_BASE = (window.API_BASE || new URLSearchParams(location.search).get("api") || "").replace(/\/$/, "");
+const SYMBOLS = {
+  "Volatility": ["R_10","R_25","R_50","R_75","R_100"],
+  "Step Index": ["STEP80","STEP100","STEP150","STEP200","STEP250","STEP300"],
+  "Jump":       ["JD10","JD30","JD50","JD75","JD100","JD150","JD200"],
+  "Crash/Boom": ["CRASH500","CRASH1000","CRASH2000","CRASH5000","BOOM500","BOOM1000","BOOM3000","BOOM5000"],
+  "HF Index":   ["HF01","HF02","HF03","HF04","HF05"],
+};
+const BUFFER_MAX = 600;
+
+/* ════════════════════════════════════════════════════════════════════════════
+   ÉTAT
+   ════════════════════════════════════════════════════════════════════════════ */
+const S = {
+  ws: null, connected: false, subscribed: new Set(),
+  prices: {},          // symbol -> [prices]
+  last: {},            // symbol -> {price, prev, time}
+  positions: {},       // symbol -> {dir, entry, time}
+  signals: [],
+  selected: "R_75",
+  cash: 10000, realized: 0,
+  params: { rsiPeriod:14, rsiOversold:30, rsiOverbought:70, rsiExit:50, maShort:20, maLong:50 },
+  reqId: 100,
+};
+
+/* ════════════════════════════════════════════════════════════════════════════
+   INDICATEURS JS
+   ════════════════════════════════════════════════════════════════════════════ */
+function sma(arr, period) {
+  if (arr.length < period) return null;
+  let s = 0; for (let i = arr.length - period; i < arr.length; i++) s += arr[i];
+  return s / period;
+}
+function rsi(arr, period) {
+  if (arr.length < period + 1) return null;
+  let gain = 0, loss = 0;
+  for (let i = 1; i < arr.length; i++) {
+    const d = arr[i] - arr[i-1];
+    if (d > 0) gain += d; else loss -= d;
+  }
+  gain /= arr.length - 1; loss /= arr.length - 1;
+  // Wilder smoothing sur la dernière fenêtre
+  let avgGain = 0, avgLoss = 0;
+  for (let i = arr.length - period; i < arr.length; i++) {
+    const d = arr[i] - arr[i-1];
+    if (d > 0) avgGain += d; else avgLoss -= d;
+  }
+  avgGain /= period; avgLoss /= period;
+  if (avgLoss === 0) return 100;
+  const rs = avgGain / avgLoss;
+  return 100 - 100 / (1 + rs);
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   WEBSOCKET DERIV
+   ════════════════════════════════════════════════════════════════════════════ */
+function connectWS() {
+  if (S.ws && (S.ws.readyState === 0 || S.ws.readyState === 1)) return;
+  S.ws = new WebSocket(WS_URL);
+
+  S.ws.onopen = () => {
+    S.connected = true;
+    setWs(true, "Deriv connecté");
+    log("WebSocket Deriv connecté", "ok");
+  };
+  S.ws.onclose = () => {
+    S.connected = false;
+    setWs(false, "Deriv déconnecté");
+    log("WebSocket fermé — reconnexion dans 3s", "err");
+    setTimeout(connectWS, 3000);
+  };
+  S.ws.onerror = () => { log("Erreur WebSocket", "err"); };
+  S.ws.onmessage = (e) => {
+    let msg; try { msg = JSON.parse(e.data); } catch { return; }
+    if (msg.error) { log("WS error: " + msg.error.message, "err"); return; }
+    if (msg.msg_type === "tick" && msg.tick) handleTick(msg.tick);
+    else if (msg.msg_type === "history" && msg.history && msg.echo_req) {
+      const sym = msg.echo_req.ticks_history;
+      if (sym && msg.history.prices) {
+        S.prices[sym] = msg.history.prices.map(Number).slice(-BUFFER_MAX);
+        S.last[sym] = { price: S.prices[sym].at(-1), prev: S.prices[sym].at(0), time: Date.now() };
+        renderMarkets(); renderChart();
+      }
+    }
+  };
+}
+
+function send(obj) {
+  if (!S.ws || S.ws.readyState !== 1) return;
+  S.ws.send(JSON.stringify({ ...obj, req_id: ++S.reqId }));
+}
+
+/* Historique initial des ticks pour amorcer le buffer */
+function fetchHistory(sym, count = 300) {
+  send({
+    ticks_history: sym,
+    adjust_start_time: 1,
+    count: count,
+    end: "latest",
+    start: 1,
+    style: "ticks",
+  });
+}
+
+/* Souscription au flux de ticks */
+function subscribeTick(sym) {
+  if (S.subscribed.has(sym)) return;
+  S.subscribed.add(sym);
+  fetchHistory(sym, 300);
+  send({ ticks: sym, subscribe: 1 });
+  log("Souscrit : " + sym, "ok");
+}
+
+function unsubscribeTick(sym) {
+  if (!S.subscribed.has(sym)) return;
+  S.subscribed.delete(sym);
+  send({ forget: sym });
+  log("Désouscrit : " + sym);
+  renderMarkets();
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   TRAITEMENT DES TICKS
+   ════════════════════════════════════════════════════════════════════════════ */
+function handleTick(tick) {
+  const sym = tick.symbol;
+  if (!S.prices[sym]) S.prices[sym] = [];
+  const price = Number(tick.quote);
+  const arr = S.prices[sym];
+  arr.push(price);
+  if (arr.length > BUFFER_MAX) arr.shift();
+
+  const prev = S.last[sym] ? S.last[sym].price : price;
+  S.last[sym] = { price, prev, time: Date.now() };
+
+  evaluateStrategies(sym, price);
+  renderMarkets();
+  if (sym === S.selected) renderChart();
+}
+
+/* Évalue RSI + MA, génère signaux et gère la position simulée */
+function evaluateStrategies(sym, price) {
+  const arr = S.prices[sym];
+  const p = S.params;
+  const r = rsi(arr, p.rsiPeriod);
+  const sShort = sma(arr, p.maShort);
+  const sLong = sma(arr, p.maLong);
+
+  // ── RSI ──
+  if (r !== null) {
+    const pos = S.positions[sym];
+    if (r < p.rsiOversold && (!pos || pos.dir !== 1)) {
+      emitSignal(sym, "RSI réversion", 1, price, `RSI=${r.toFixed(1)} < ${p.rsiOversold} (survente)`, r);
+      openPosition(sym, 1, price);
+    } else if (r > p.rsiOverbought && (!pos || pos.dir !== -1)) {
+      emitSignal(sym, "RSI réversion", -1, price, `RSI=${r.toFixed(1)} > ${p.rsiOverbought} (surachat)`, r);
+      openPosition(sym, -1, price);
+    } else if (pos) {
+      // Sortie : RSI repasse au niveau de sortie
+      if (pos.dir === 1 && r >= p.rsiExit) closePosition(sym, price, "RSI retour au-dessus de " + p.rsiExit);
+      if (pos.dir === -1 && r <= p.rsiExit) closePosition(sym, price, "RSI retour sous " + p.rsiExit);
+    }
+  }
+
+  // ── MA crossover ──
+  if (sShort !== null && sLong !== null) {
+    const prevSignals = sym._ms;
+    const crossUp = prevSignals !== undefined && prevSignals <= 0 && sShort > sLong;
+    const crossDown = prevSignals !== undefined && prevSignals >= 0 && sShort < sLong;
+    sym._ms = sShort - sLong;
+    if (crossUp) emitSignal(sym, "Croisement MA", 1, price, `SMA${p.maShort} croise au-dessus de SMA${p.maLong}`, null);
+    if (crossDown) emitSignal(sym, "Croisement MA", -1, price, `SMA${p.maShort} croise sous SMA${p.maLong}`, null);
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   POSITIONS SIMULÉES
+   ════════════════════════════════════════════════════════════════════════════ */
+function openPosition(sym, dir, price) {
+  if (S.positions[sym]) closePosition(sym, price, "inversion");
+  S.positions[sym] = { dir, entry: price, time: Date.now() };
+  log(`▶ OUVERTURE ${dir > 0 ? "LONG" : "SHORT"} ${sym} @ ${price}`, "ok");
+  renderPositions();
+}
+
+function closePosition(sym, price, reason) {
+  const pos = S.positions[sym];
+  if (!pos) return;
+  const pnlPct = (price - pos.entry) / pos.entry * pos.dir;
+  const pnl = pnlPct * S.cash;
+  S.cash += pnl;
+  S.realized += pnl;
+  log(`■ FERMETURE ${sym} @ ${price} — PnL ${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} (${(pnlPct*100).toFixed(2)}%) — ${reason}`,
+      pnl >= 0 ? "ok" : "err");
+  delete S.positions[sym];
+  renderPositions();
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   SIGNAUX
+   ════════════════════════════════════════════════════════════════════════════ */
+function emitSignal(sym, strategy, dir, price, reason, rsiVal) {
+  const sig = { sym, strategy, dir, price, reason, rsi: rsiVal, t: Date.now() };
+  S.signals.unshift(sig);
+  if (S.signals.length > 60) S.signals.pop();
+  renderSignals();
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   RENDU
+   ════════════════════════════════════════════════════════════════════════════ */
+function renderMarkets() {
+  const list = SYMBOLS[document.getElementById("familySelect").value] || [];
+  const el = document.getElementById("markets");
+  el.innerHTML = list.map(sym => {
+    const sel = S.subscribed.has(sym);
+    const px = S.last[sym] ? S.last[sym].price : null;
+    const prev = S.last[sym] ? S.last[sym].prev : null;
+    const chg = (px && prev) ? ((px - prev) / prev * 100) : 0;
+    const cls = chg >= 0 ? "pos" : "neg";
+    return `<div class="mkt ${sel ? "sel" : ""}" data-sym="${sym}">
+      <span class="sym">${sym} <span style="color:${sel?'var(--green)':'var(--dim)'};font-size:10px">${sel ? "● live" : "○"}</span></span>
+      <span class="px">${px ? px.toFixed(3) : "—"}</span>
+      <span class="chg ${cls}">${px ? (chg>=0?'+':'')+chg.toFixed(3)+'%' : ""}</span>
+    </div>`;
+  }).join("");
+  document.getElementById("mktCount").textContent = S.subscribed.size;
+  el.querySelectorAll(".mkt").forEach(d => {
+    d.onclick = () => { S.selected = d.dataset.sym; renderChart(); };
+  });
+}
+
+function renderPositions() {
+  const el = document.getElementById("positions");
+  const arr = Object.entries(S.positions);
+  if (!arr.length) { el.innerHTML = '<div class="empty">Aucune position ouverte</div>'; return; }
+  let html = `<table><tr><th>Symbole</th><th>Sens</th><th>Entrée</th><th>Actuel</th><th>PnL</th></tr>`;
+  for (const [sym, p] of arr) {
+    const cur = S.last[sym]?.price || p.entry;
+    const pnlPct = (cur - p.entry) / p.entry * p.dir;
+    const pnl = pnlPct * S.cash;
+    html += `<tr>
+      <td>${sym}</td>
+      <td><span class="badge ${p.dir>0?'long':'short'}">${p.dir>0?'LONG':'SHORT'}</span></td>
+      <td>${p.entry.toFixed(3)}</td>
+      <td>${cur.toFixed(3)}</td>
+      <td class="${pnl>=0?'pos':'neg'}">${pnl>=0?'+':''}${pnl.toFixed(2)} (${(pnlPct*100).toFixed(2)}%)</td>
+    </tr>`;
+  }
+  html += `</table>`;
+  el.innerHTML = html;
+  updateKPI();
+}
+
+function renderSignals() {
+  const el = document.getElementById("signals");
+  if (!S.signals.length) { el.innerHTML = '<div class="empty">En attente de signaux…</div>'; return; }
+  el.innerHTML = S.signals.slice(0, 15).map(s => {
+    const cls = s.dir > 0 ? "long" : "short";
+    const time = new Date(s.t).toLocaleTimeString("fr-FR");
+    return `<div class="sig ${cls}">
+      <div class="sh"><strong>${s.dir>0?"▲ HAUSSE":"▼ BAISSE"} · ${s.sym}</strong><span class="t">${time}</span></div>
+      <div>${s.strategy}${s.rsi!==null && s.rsi!==undefined ? ' · RSI '+s.rsi.toFixed(1) : ''}</div>
+      <div class="r">${s.reason}</div>
+    </div>`;
+  }).join("");
+}
+
+function updateKPI() {
+  document.getElementById("equity").textContent = S.cash.toFixed(2);
+  document.getElementById("realized").textContent = S.realized.toFixed(2);
+  document.getElementById("realized").className = "v " + (S.realized >= 0 ? "pos" : "neg");
+  document.getElementById("nPos").textContent = Object.keys(S.positions).length;
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   GRAPHIQUE CANVAS
+   ════════════════════════════════════════════════════════════════════════════ */
+function renderChart() {
+  const canvas = document.getElementById("priceChart");
+  const ctx = canvas.getContext("2d");
+  const sym = S.selected;
+  document.getElementById("chartSym").textContent = sym;
+  const arr = (S.prices[sym] || []).slice(-220);
+  const dpr = window.devicePixelRatio || 1;
+  const W = canvas.clientWidth, H = 260;
+  canvas.width = W * dpr; canvas.height = H * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (arr.length < 2) { ctx.fillStyle = "#8b93a7"; ctx.font = "12px sans-serif"; ctx.fillText("Souscris à un marché pour voir le graphique", 12, 24); return; }
+
+  const min = Math.min(...arr), max = Math.max(...arr), range = (max - min) || 1;
+  const padL = 10, padR = 10, padT = 14, padB = 18;
+  const x = i => padL + (i / (arr.length - 1)) * (W - padL - padR);
+  const y = v => padT + (1 - (v - min) / range) * (H - padT - padB);
+
+  // grille
+  ctx.strokeStyle = "#1e2530"; ctx.lineWidth = 1;
+  for (let g = 0; g <= 4; g++) {
+    const gy = padT + (g / 4) * (H - padT - padB);
+    ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(W - padR, gy); ctx.stroke();
+  }
+
+  // price line
+  ctx.beginPath();
+  arr.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
+  ctx.strokeStyle = "#42a5f5"; ctx.lineWidth = 2; ctx.stroke();
+
+  // SMA lines (sur les 220 derniers points)
+  const full = S.prices[sym];
+  const offset = full.length - arr.length;
+  function drawSMA(win, color) {
+    ctx.beginPath(); let started = false;
+    for (let i = 0; i < arr.length; i++) {
+      const end = offset + i + 1;
+      if (end < win) continue;
+      const seg = full.slice(end - win, end);
+      const m = seg.reduce((a,b)=>a+b,0) / win;
+      if (!started) { ctx.moveTo(x(i), y(m)); started = true; } else ctx.lineTo(x(i), y(m));
+    }
+    ctx.strokeStyle = color; ctx.lineWidth = 1.4; ctx.stroke();
+  }
+  if (arr.length >= S.params.maShort) drawSMA(S.params.maShort, "#ffb300");
+  if (arr.length >= S.params.maLong) drawSMA(S.params.maLong, "#ab47bc");
+
+  // prix courant
+  const lastV = arr[arr.length - 1];
+  ctx.fillStyle = "#e6eaf2"; ctx.font = "bold 13px monospace";
+  ctx.fillText(lastV.toFixed(3), W - 90, y(lastV) - 6);
+  ctx.fillStyle = "#8b93a7"; ctx.font = "10px monospace";
+  ctx.fillText(max.toFixed(2), padL, padT + 8);
+  ctx.fillText(min.toFixed(2), padL, H - 4);
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   BACKTEST (API SERVERLESS)
+   ════════════════════════════════════════════════════════════════════════════ */
+async function runBacktest() {
+  const sym = document.getElementById("btSymbol").value;
+  const strat = document.getElementById("btStrategy").value;
+  const gran = document.getElementById("btGran").value;
+  const count = document.getElementById("btCount").value;
+  const out = document.getElementById("btResult");
+  out.innerHTML = '<div class="empty"><span class="spinner"></span> Backtest en cours…</div>';
+  try {
+    const url = `${API_BASE}/api/backtest?symbol=${encodeURIComponent(sym)}&strategy=${strat}&granularity=${gran}&count=${count}`;
+    const r = await fetch(url);
+    const j = await r.json();
+    if (j.error) { out.innerHTML = `<div class="empty" style="color:var(--red)">${j.error}</div>`; return; }
+    const m = j.metrics;
+    const pf = (m.profit_factor === Infinity || m.profit_factor > 9999) ? "∞" : m.profit_factor.toFixed(2);
+    out.innerHTML = `
+      <div class="kpi" style="margin-bottom:10px">
+        <div class="it"><div class="l">CAGR</div><div class="v ${m.cagr>=0?'pos':'neg'}" style="font-size:16px">${(m.cagr*100).toFixed(1)}%</div></div>
+        <div class="it"><div class="l">Sharpe</div><div class="v" style="font-size:16px">${m.sharpe.toFixed(2)}</div></div>
+        <div class="it"><div class="l">Max DD</div><div class="v neg" style="font-size:16px">${(m.max_drawdown*100).toFixed(1)}%</div></div>
+        <div class="it"><div class="l">Win%</div><div class="v" style="font-size:16px">${(m.win_rate*100).toFixed(1)}%</div></div>
+        <div class="it"><div class="l">Trades</div><div class="v" style="font-size:16px">${m.n_trades}</div></div>
+        <div class="it"><div class="l">PF</div><div class="v" style="font-size:16px">${pf}</div></div>
+      </div>
+      <div style="font-size:11px;color:var(--dim)">${j.symbol} · ${j.strategy} · ${j.n_bars} barres · ${j.first_date} → ${j.last_date}</div>
+    `;
+  } catch (e) {
+    out.innerHTML = `<div class="empty" style="color:var(--red)">Erreur : ${e}</div>`;
+  }
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   UI HELPERS
+   ════════════════════════════════════════════════════════════════════════════ */
+function setWs(on, txt) {
+  document.getElementById("wsDot").classList.toggle("on", on);
+  document.getElementById("wsText").textContent = txt;
+}
+function log(msg, cls = "") {
+  const el = document.getElementById("log");
+  const d = document.createElement("div");
+  d.className = "log-line " + cls;
+  d.textContent = `[${new Date().toLocaleTimeString("fr-FR")}] ${msg}`;
+  el.prepend(d);
+  while (el.children.length > 60) el.lastChild.remove();
+}
+
+/* ════════════════════════════════════════════════════════════════════════════
+   INIT
+   ════════════════════════════════════════════════════════════════════════════ */
+function init() {
+  // Remplir le sélecteur de backtest
+  const btSel = document.getElementById("btSymbol");
+  const all = Object.values(SYMBOLS).flat();
+  btSel.innerHTML = all.map(s => `<option value="${s}">${s}</option>`).join("");
+
+  connectWS();
+  renderMarkets();
+
+  document.getElementById("familySelect").onchange = renderMarkets;
+  document.getElementById("btnSubscribe").onclick = () => {
+    subscribeTick(S.selected);
+    const fam = document.getElementById("familySelect").value;
+    // Souscrire à tout le marché sélectionné pour enrichir le dashboard
+    (SYMBOLS[fam] || []).forEach(subscribeTick);
+  };
+  document.getElementById("btnUnsub").onclick = () => {
+    [...S.subscribed].forEach(unsubscribeTick);
+    S.subscribed.clear(); renderMarkets();
+  };
+  document.getElementById("btnBacktest").onclick = runBacktest;
+
+  // Params live
+  ["rsiPeriod","rsiOversold","rsiOverbought","rsiExit","maShort","maLong"].forEach(id => {
+    document.getElementById(id).onchange = e => {
+      S.params[id] = parseFloat(e.target.value) || 0;
+      renderChart();
+    };
+  });
+
+  // API chip status
+  fetch(`${API_BASE}/api/health`).then(r => r.ok ? "OK" : "?")
+    .then(t => document.getElementById("apiChip").textContent = "API " + t)
+    .catch(() => document.getElementById("apiChip").textContent = "API hors-ligne");
+
+  window.addEventListener("resize", () => renderChart());
+  updateKPI();
+}
+init();
+</script>
+</body>
+</html>

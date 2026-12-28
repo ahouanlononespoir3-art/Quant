@@ -1,0 +1,317 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>QUANT — Dashboard de Trading en Direct</title>
+    <style>
+        :root {
+            --bg: #0b0e14;
+            --bg-card: #131722;
+            --border: #1e2530;
+            --text: #e1e6ef;
+            --text-dim: #8b93a7;
+            --green: #26a69a;
+            --red: #ef5350;
+            --blue: #42a5f5;
+            --yellow: #ffb300;
+            --purple: #ab47bc;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body {
+            font-family: 'Segoe UI', system-ui, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            padding: 20px;
+        }
+        .header {
+            display: flex; justify-content: space-between; align-items: center;
+            margin-bottom: 20px; padding-bottom: 15px;
+            border-bottom: 1px solid var(--border);
+        }
+        .header h1 { font-size: 22px; font-weight: 600; }
+        .header h1 span { color: var(--blue); }
+        .status {
+            display: flex; align-items: center; gap: 8px;
+            padding: 6px 14px; border-radius: 20px;
+            background: var(--bg-card); font-size: 13px;
+        }
+        .status-dot {
+            width: 10px; height: 10px; border-radius: 50%;
+            background: var(--red); animation: pulse 1.5s infinite;
+        }
+        .status-dot.connected { background: var(--green); }
+        @keyframes pulse {
+            0%, 100% { opacity: 1; } 50% { opacity: 0.4; }
+        }
+        .grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+            gap: 16px;
+        }
+        .card {
+            background: var(--bg-card);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 16px;
+        }
+        .card h2 {
+            font-size: 14px; font-weight: 600; color: var(--text-dim);
+            text-transform: uppercase; letter-spacing: 0.5px;
+            margin-bottom: 12px;
+        }
+        .big-num { font-size: 26px; font-weight: 700; }
+        .big-num.pos { color: var(--green); }
+        .big-num.neg { color: var(--red); }
+        .label { font-size: 11px; color: var(--text-dim); text-transform: uppercase; }
+        .stats-row { display: flex; gap: 14px; flex-wrap: wrap; }
+        .stat { flex: 1; min-width: 100px; }
+        table {
+            width: 100%; border-collapse: collapse; font-size: 13px;
+        }
+        th {
+            text-align: left; color: var(--text-dim);
+            padding: 8px 6px; border-bottom: 1px solid var(--border);
+            font-weight: 500; font-size: 11px; text-transform: uppercase;
+        }
+        td { padding: 8px 6px; border-bottom: 1px solid var(--border); }
+        tr:last-child td { border-bottom: none; }
+        .badge {
+            display: inline-block; padding: 2px 8px; border-radius: 4px;
+            font-size: 11px; font-weight: 600;
+        }
+        .badge.long { background: rgba(38,166,154,0.15); color: var(--green); }
+        .badge.short { background: rgba(239,83,80,0.15); color: var(--red); }
+        .badge.flat { background: rgba(139,147,167,0.15); color: var(--text-dim); }
+        .signal-item {
+            padding: 10px; border-left: 3px solid var(--blue);
+            background: rgba(66,165,245,0.05); margin-bottom: 8px;
+            border-radius: 0 6px 6px 0; font-size: 13px;
+        }
+        .signal-item.long { border-left-color: var(--green); }
+        .signal-item.short { border-left-color: var(--red); }
+        .signal-head { display: flex; justify-content: space-between; }
+        .signal-time { color: var(--text-dim); font-size: 11px; }
+        .signal-reason { color: var(--text-dim); font-size: 12px; margin-top: 4px; }
+        canvas { width: 100%; height: 180px; }
+        .empty { color: var(--text-dim); font-style: italic; text-align: center; padding: 20px; }
+        #log { max-height: 300px; overflow-y: auto; font-size: 12px; font-family: monospace; }
+        .log-line { padding: 2px 0; color: var(--text-dim); }
+        .log-line.err { color: var(--red); }
+        .log-line.ok { color: var(--green); }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>QUANT <span>·</span> Trading Live</h1>
+        <div class="status">
+            <div class="status-dot" id="statusDot"></div>
+            <span id="statusText">Connexion…</span>
+        </div>
+    </div>
+
+    <div class="grid">
+        <div class="card">
+            <h2>Équité</h2>
+            <div class="big-num" id="equity">—</div>
+            <div class="stats-row" style="margin-top:10px">
+                <div class="stat"><div class="label">Cash</div><div id="cash" class="big-num" style="font-size:18px">—</div></div>
+                <div class="stat"><div class="label">Positions</div><div id="nPos" class="big-num" style="font-size:18px">0</div></div>
+            </div>
+            <canvas id="equityChart"></canvas>
+        </div>
+
+        <div class="card">
+            <h2>Positions ouvertes</h2>
+            <div id="positionsList"><div class="empty">Aucune position ouverte</div></div>
+        </div>
+
+        <div class="card">
+            <h2>Derniers signaux</h2>
+            <div id="signalsList"><div class="empty">En attente de signaux…</div></div>
+        </div>
+
+        <div class="card">
+            <h2>Journal</h2>
+            <div id="log"></div>
+        </div>
+    </div>
+
+    <script>
+        // ===== État =====
+        const state = {
+            equity: [], cash: null, positions: {}, signals: [],
+            connected: false
+        };
+        const MAX_POINTS = 120;
+
+        // ===== SSE =====
+        const es = new EventSource('/api/events');
+        es.onopen = () => addLog('Flux SSE connecté', 'ok');
+        es.onerror = () => addLog('Flux SSE interrompu', 'err');
+        es.onmessage = (e) => {
+            try { handleEvent(JSON.parse(e.data)); } catch (err) {}
+        };
+
+        // ===== Rendu =====
+        function handleEvent(ev) {
+            switch (ev.type) {
+                case 'status':
+                    state.connected = !!ev.connected;
+                    setStatus(ev.connected, ev.msg);
+                    addLog(ev.msg, ev.connected ? 'ok' : 'err');
+                    break;
+                case 'signal':
+                    addSignal(ev);
+                    break;
+                case 'position_opened':
+                    addLog(`▶ OUVERTURE ${ev.direction > 0 ? 'LONG' : 'SHORT'} @ ${ev.entry_price}`, 'ok');
+                    refreshState();
+                    break;
+                case 'position_closed':
+                    const cls = ev.pnl >= 0 ? 'ok' : 'err';
+                    addLog(`■ FERMETURE — PnL ${ev.pnl >= 0 ? '+' : ''}${ev.pnl.toFixed(2)} (${(ev.pnl_pct * 100).toFixed(2)}%)`, cls);
+                    refreshState();
+                    break;
+                case 'position_updated':
+                    state.positions[ev.symbol] = state.positions[ev.symbol] || {};
+                    Object.assign(state.positions[ev.symbol], {
+                        current_price: ev.current_price,
+                        unrealized_pnl: ev.unrealized_pnl,
+                        unrealized_pnl_pct: ev.unrealized_pnl_pct
+                    });
+                    renderPositions();
+                    break;
+            }
+        }
+
+        async function refreshState() {
+            try {
+                const r = await fetch('/api/state');
+                const st = await r.json();
+                state.cash = st.cash;
+                state.positions = st.positions;
+                state.equity = st.equity_history.map(h => h.equity);
+                state.connected = st.connected;
+                setStatus(st.connected, st.connected ? 'Connecté' : 'Déconnecté');
+                renderAll();
+            } catch (e) {
+                addLog('Erreur fetch état : ' + e, 'err');
+            }
+        }
+
+        function setStatus(connected, msg) {
+            const dot = document.getElementById('statusDot');
+            const text = document.getElementById('statusText');
+            dot.classList.toggle('connected', connected);
+            text.textContent = msg || (connected ? 'Connecté' : 'Déconnecté');
+        }
+
+        function fmtMoney(v) {
+            if (v === undefined || v === null) return '—';
+            return Number(v).toLocaleString('fr-FR', {minimumFractionDigits: 2, maximumFractionDigits: 2});
+        }
+
+        function renderAll() { renderEquity(); renderPositions(); }
+
+        function renderEquity() {
+            const el = document.getElementById('equity');
+            const el2 = document.getElementById('cash');
+            el.textContent = state.cash !== null ? fmtMoney(state.cash) : '—';
+            el2.textContent = state.cash !== null ? fmtMoney(state.cash) : '—';
+            const n = Object.keys(state.positions).length;
+            document.getElementById('nPos').textContent = n;
+            drawChart();
+        }
+
+        function renderPositions() {
+            const el = document.getElementById('positionsList');
+            const positions = Object.values(state.positions);
+            if (!positions.length) {
+                el.innerHTML = '<div class="empty">Aucune position ouverte</div>';
+                return;
+            }
+            let html = '<table><tr><th>Symbole</th><th>Sens</th><th>Entrée</th><th>Actuel</th><th>PnL</th></tr>';
+            for (const p of positions) {
+                const cls = p.direction > 0 ? 'long' : 'short';
+                const pnlCls = p.unrealized_pnl >= 0 ? 'pos' : 'neg';
+                html += `<tr>
+                    <td>${p.symbol || '—'}</td>
+                    <td><span class="badge ${cls}">${p.direction > 0 ? 'LONG' : 'SHORT'}</span></td>
+                    <td>${fmtMoney(p.entry_price)}</td>
+                    <td>${fmtMoney(p.current_price)}</td>
+                    <td class="${pnlCls}">${p.unrealized_pnl >= 0 ? '+' : ''}${fmtMoney(p.unrealized_pnl)} (${(p.unrealized_pnl_pct * 100).toFixed(2)}%)</td>
+                </tr>`;
+            }
+            html += '</table>';
+            el.innerHTML = html;
+        }
+
+        function addSignal(sig) {
+            state.signals.unshift(sig);
+            if (state.signals.length > 30) state.signals.pop();
+            const el = document.getElementById('signalsList');
+            const cls = sig.direction > 0 ? 'long' : 'short';
+            const dirTxt = sig.direction > 0 ? '▲ HAUSSE' : '▼ BAISSE';
+            const time = new Date(sig.timestamp).toLocaleTimeString('fr-FR');
+            let html = `<div class="signal-item ${cls}">
+                <div class="signal-head">
+                    <strong>${dirTxt} · ${sig.symbol}</strong>
+                    <span class="signal-time">${time}</span>
+                </div>
+                <div>${sig.strategy} — confiance ${(sig.confidence * 100).toFixed(0)}%</div>
+                <div class="signal-reason">${sig.reason}</div>
+            </div>`;
+            el.innerHTML = html + el.innerHTML;
+            // Limiter
+            const items = el.querySelectorAll('.signal-item');
+            if (items.length > 10) items[items.length - 1].remove();
+        }
+
+        function addLog(msg, cls = '') {
+            const el = document.getElementById('log');
+            const div = document.createElement('div');
+            div.className = 'log-line ' + cls;
+            div.textContent = `[${new Date().toLocaleTimeString('fr-FR')}] ${msg}`;
+            el.prepend(div);
+            while (el.children.length > 100) el.lastChild.remove();
+        }
+
+        // ===== Mini graphe équité =====
+        function drawChart() {
+            const canvas = document.getElementById('equityChart');
+            const ctx = canvas.getContext('2d');
+            const data = state.equity.slice(-MAX_POINTS);
+            if (data.length < 2) return;
+            const w = canvas.width = canvas.offsetWidth * 2;
+            const h = canvas.height = 360;
+            ctx.clearRect(0, 0, w, h);
+            const min = Math.min(...data), max = Math.max(...data);
+            const range = (max - min) || 1;
+            const pad = 20;
+            ctx.beginPath();
+            data.forEach((v, i) => {
+                const x = pad + (i / (data.length - 1)) * (w - 2 * pad);
+                const y = h - pad - ((v - min) / range) * (h - 2 * pad);
+                i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+            });
+            ctx.strokeStyle = data[data.length-1] >= data[0] ? '#26a69a' : '#ef5350';
+            ctx.lineWidth = 3;
+            ctx.stroke();
+            // Zone sous la courbe
+            ctx.lineTo(w - pad, h - pad);
+            ctx.lineTo(pad, h - pad);
+            ctx.closePath();
+            const grd = ctx.createLinearGradient(0, 0, 0, h);
+            grd.addColorStop(0, 'rgba(66,165,245,0.15)');
+            grd.addColorStop(1, 'rgba(66,165,245,0)');
+            ctx.fillStyle = grd;
+            ctx.fill();
+        }
+
+        // ===== Init =====
+        refreshState();
+        setInterval(refreshState, 10000);
+    </script>
+</body>
+</html>
