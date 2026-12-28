@@ -2,8 +2,7 @@
 
 Endpoints utilisés :
     - `active_symbols` : liste des symboles disponibles (indices synthétiques)
-    - `get_candles`    : historique OHLCV (upto `count` bougies)
-    - `ticks_history`  : historique de ticks (pour vérifier la connectivité)
+    - `ticks_history`  : historique de ticks et de bougies OHLCV
 
 Basé sur la documentation publique Deriv :
 https://api.deriv.com/websockets/
@@ -21,7 +20,7 @@ try:
 except ImportError:  # pragma: no cover
     websockets = None
 
-DERIV_URL = "wss://ws.derivws.com/websockets/v3?app_id=1089"
+DERIV_URL = "wss://api.derivws.com/trading/v1/options/ws/public"
 DEFAULT_APP_ID = 1089
 
 
@@ -93,7 +92,7 @@ class DerivClient:
 
     async def active_symbols(self) -> list[dict]:
         """Retourne la liste des symboles et leurs infos."""
-        resp = await self._request({"active_symbols": "brief", "product_type": "basic"})
+        resp = await self._request({"active_symbols": "brief"})
         return resp.get("active_symbols", [])
 
     def filter_synthetic(self, symbols: list[dict]) -> pd.DataFrame:
@@ -107,10 +106,14 @@ class DerivClient:
                     "step index", "high frequency", "high-frequency")
         rows = []
         for sym in symbols:
-            symbol = sym.get("symbol", "")
+            symbol = sym.get("symbol") or sym.get("underlying_symbol", "")
             market = (sym.get("market") or "").lower()
             submarket = (sym.get("submarket") or "").lower()
-            name = (sym.get("display_name") or "").lower()
+            name = (
+                sym.get("display_name")
+                or sym.get("underlying_symbol_name")
+                or ""
+            ).lower()
             mkt_name = (sym.get("market_display_name") or "").lower()
             haystack = f"{submarket} {name} {mkt_name}"
             is_synth = (
@@ -127,7 +130,11 @@ class DerivClient:
             if is_synth:
                 rows.append({
                     "symbol": symbol,
-                    "display_name": sym.get("display_name", ""),
+                    "display_name": (
+                        sym.get("display_name")
+                        or sym.get("underlying_symbol_name")
+                        or ""
+                    ),
                     "market": sym.get("market", ""),
                     "submarket": sym.get("submarket", ""),
                 })
@@ -148,9 +155,12 @@ class DerivClient:
             colonnes open, high, low, close, volume.
         """
         payload = {
-            "get_candles": symbol,
+            "ticks_history": symbol,
+            "adjust_start_time": 1,
             "granularity": granularity,
             "count": count,
+            "end": "latest",
+            "style": "candles",
         }
         resp = await self._request(payload, timeout=30.0)
 

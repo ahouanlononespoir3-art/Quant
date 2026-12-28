@@ -84,7 +84,7 @@ def load_data(args: argparse.Namespace) -> pd.DataFrame:
         granularity = args.granularity
         count = args.count
 
-        print(f"[DERIV] Connexion à ws.derivws.com …")
+        print(f"[DERIV] Connexion à api.derivws.com …")
         print(f"[DERIV] Téléchargement : {symbol} | "
               f"granularité = {granularity}s | count = {count}")
         try:

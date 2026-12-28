@@ -30,6 +30,6 @@ class handler(BaseHTTPRequestHandler):
             },
             "symbols_hint": ["R_10", "R_25", "R_50", "R_75", "R_100",
                              "JD10", "JD100", "CRASH1000", "BOOM1000", "STEP100"],
-            "websocket_url": "wss://ws.derivws.com/websockets/v3?app_id=1089"
+            "websocket_url": "wss://api.derivws.com/trading/v1/options/ws/public"
         }).encode()
         self.wfile.write(body)

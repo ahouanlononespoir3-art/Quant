@@ -2,7 +2,7 @@
 
 Moteur de backtest modulaire en Python pour les indices synthétiques du broker
 Deriv (Volatility, Crash/Boom, Jump, Step, High-Frequency), alimenté en temps
-réel par l'**API WebSocket publique** `wss://ws.derivws.com/websockets/v3?app_id=1089` —
+réel par l'**API WebSocket publique** `wss://api.derivws.com/trading/v1/options/ws/public` —
 aucun compte requis, les données sont publiques.
 
 ## Fonctionnalités

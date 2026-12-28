@@ -80,6 +80,7 @@ RSI/MA et les positions simulées.
 - **Fonction serverless = 60 s max** (`maxDuration: 60` dans `vercel.json`) :
   le scan multi-symboles est limité à 20 symboles / appel.
 - **Pas de WebSocket server→client persistant** : le flux de ticks Deriv est
-  géré par le navigateur (connecté en direct à `wss://ws.derivws.com`).
+  géré par le navigateur (connecté en direct à
+  `wss://api.derivws.com/trading/v1/options/ws/public`).
 - Les positions simulées ne sont **pas persistées** : elles vivent le temps de
   la page ouverte (comptabilité de démonstration, aucun ordre réel n'est envoyé).

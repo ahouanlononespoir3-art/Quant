@@ -108,7 +108,7 @@ def config():
             "1800": "30 min", "3600": "1 heure",
             "14400": "4 heures", "86400": "1 jour",
         },
-        "websocket_url": "wss://ws.derivws.com/websockets/v3?app_id=1089",
+        "websocket_url": "wss://api.derivws.com/trading/v1/options/ws/public",
         "symbol_families": {
             "Volatility":  ["R_10", "R_25", "R_50", "R_75", "R_100"],
             "Step Index":  ["STEP80", "STEP100", "STEP150", "STEP200", "STEP250", "STEP300"],
