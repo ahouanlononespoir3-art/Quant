@@ -132,7 +132,7 @@ canvas{width:100%;display:block}
   <div>
     <div class="card">
       <h2>Marchés disponibles <span class="tag" id="mktCount">0 suivi</span></h2>
-      <p class="section-note">Choisis un marché pour afficher son graphique, puis suis-le pour recevoir ses cours en direct.</p>
+      <p class="section-note">Choisis un marché pour afficher ses bougies. Le suivi analyse tous les indices en parallèle.</p>
       <div class="market-toolbar">
         <select id="familySelect">
           <option value="Volatility">Volatility (R_)</option>
@@ -140,21 +140,31 @@ canvas{width:100%;display:block}
           <option value="Jump">Jump (JD)</option>
           <option value="Crash/Boom">Crash/Boom</option>
         </select>
-        <button id="btnSubscribe" class="primary">Suivre ce marché</button>
+        <button id="btnSubscribe" class="primary">Suivre tous les indices</button>
         <button id="btnUnsub">Tout arrêter</button>
       </div>
       <div id="markets"></div>
     </div>
 
     <div class="card">
-      <h2>Cours du marché sélectionné <span class="tag" id="chartSym">—</span></h2>
+      <h2>Graphique en chandeliers <span class="tag" id="chartSym">—</span></h2>
       <div class="chart-meta">
         <div><span class="last-price" id="chartPrice">—</span><span class="change" id="chartChange">En attente du cours</span></div>
-        <span class="tag">220 derniers cours</span>
+        <label class="control">Période
+          <select id="chartGranularity">
+            <option value="60">1 minute</option>
+            <option value="300">5 minutes</option>
+            <option value="900">15 minutes</option>
+            <option value="3600">1 heure</option>
+            <option value="14400">4 heures</option>
+          </select>
+        </label>
+        <span class="tag" id="candleCount">0 bougie</span>
       </div>
-      <canvas id="priceChart" height="260"></canvas>
+      <canvas id="priceChart" height="300"></canvas>
       <div class="chart-legend">
-        <span style="color:var(--blue)"><i></i> Cours</span>
+        <span style="color:var(--green)"><i></i> Hausse</span>
+        <span style="color:var(--red)"><i></i> Baisse</span>
         <span style="color:var(--yellow)"><i></i> Moyenne courte</span>
         <span style="color:var(--purple)"><i></i> Moyenne longue</span>
       </div>
@@ -287,9 +297,13 @@ const BUFFER_MAX = 600;
    ÉTAT
    ════════════════════════════════════════════════════════════════════════════ */
 const S = {
-  ws: null, connected: false, subscribed: new Set(), subscriptions: {}, heartbeat: null,
+  ws: null, connected: false, subscribed: new Set(), subscriptionIds: new Set(),
+  subscriptionRequests: new Map(), forgottenSubscriptionIds: new Set(), heartbeat: null,
   prices: {},          // symbol -> [prices]
   last: {},            // symbol -> {price, prev, time}
+  candles: [],         // OHLC candles for the selected symbol
+  chartGranularity: 60,
+  chartRequestId: null,
   maSpread: {},        // symbol -> previous SMA spread
   positions: {},       // symbol -> {dir, entry, time}
   signals: [],
@@ -343,15 +357,19 @@ function connectWS() {
     S.heartbeat = setInterval(() => {
       if (S.ws === ws && ws.readyState === WebSocket.OPEN) send({ ping: 1 });
     }, 30000);
-    S.subscriptions = {};
-    for (const sym of S.subscribed) {
-      fetchHistory(sym);
-      send({ ticks: sym, subscribe: 1 });
-    }
+    S.subscriptionIds.clear();
+    S.subscriptionRequests.clear();
+    S.forgottenSubscriptionIds.clear();
+    fetchHistory(S.selected);
+    fetchCandles(S.selected);
+    if (S.subscribed.size) subscribeSymbolBatches([...S.subscribed]);
   };
   ws.onclose = () => {
     S.connected = false;
-    S.subscriptions = {};
+    S.subscriptionIds.clear();
+    S.subscriptionRequests.clear();
+    S.forgottenSubscriptionIds.clear();
+    S.chartRequestId = null;
     if (S.heartbeat) clearInterval(S.heartbeat);
     S.heartbeat = null;
     setWs(false, "Reconnexion Deriv…");
@@ -361,9 +379,29 @@ function connectWS() {
   ws.onerror = () => { log("Erreur WebSocket Deriv", "err"); };
   ws.onmessage = (e) => {
     let msg; try { msg = JSON.parse(e.data); } catch { return; }
-    if (msg.error) { log("Erreur Deriv : " + msg.error.message, "err"); return; }
+    if (msg.error) {
+      const request = S.subscriptionRequests.get(msg.req_id);
+      if (request?.state === "active") {
+        request.symbols.forEach(sym => S.subscribed.delete(sym));
+        S.subscriptionRequests.delete(msg.req_id);
+        renderMarkets();
+      }
+      log("Erreur Deriv : " + msg.error.message, "err");
+      return;
+    }
     if (msg.msg_type === "tick" && msg.tick) {
-      if (msg.subscription?.id) S.subscriptions[msg.tick.symbol] = msg.subscription.id;
+      const subscriptionId = msg.subscription?.id;
+      if (subscriptionId) {
+        const request = S.subscriptionRequests.get(msg.req_id);
+        if (request?.state === "cancelled") {
+          if (!S.forgottenSubscriptionIds.has(subscriptionId)) {
+            S.forgottenSubscriptionIds.add(subscriptionId);
+            send({ forget: subscriptionId });
+          }
+        } else if (S.subscribed.size) {
+          S.subscriptionIds.add(subscriptionId);
+        }
+      }
       handleTick(msg.tick);
     }
     else if (msg.msg_type === "history" && msg.history && msg.echo_req) {
@@ -374,12 +412,27 @@ function connectWS() {
         renderMarkets(); renderChart();
       }
     }
+    else if (msg.msg_type === "candles" && Array.isArray(msg.candles) && msg.echo_req) {
+      const sym = msg.echo_req.ticks_history;
+      if (msg.req_id !== S.chartRequestId || sym !== S.selected ||
+          Number(msg.echo_req.granularity) !== S.chartGranularity) return;
+      S.candles = msg.candles.map(candle => ({
+        epoch: Number(candle.epoch),
+        open: Number(candle.open),
+        high: Number(candle.high),
+        low: Number(candle.low),
+        close: Number(candle.close),
+      })).filter(candle => Object.values(candle).every(Number.isFinite)).slice(-180);
+      renderChart();
+    }
   };
 }
 
 function send(obj) {
-  if (!S.ws || S.ws.readyState !== 1) return;
-  S.ws.send(JSON.stringify({ ...obj, req_id: ++S.reqId }));
+  if (!S.ws || S.ws.readyState !== 1) return null;
+  const reqId = ++S.reqId;
+  S.ws.send(JSON.stringify({ ...obj, req_id: reqId }));
+  return reqId;
 }
 
 /* Historique initial des ticks pour amorcer le buffer */
@@ -394,27 +447,62 @@ function fetchHistory(sym, count = 300) {
   });
 }
 
-/* Souscription au flux de ticks */
-function subscribeTick(sym) {
-  if (S.subscribed.has(sym)) return;
+function fetchCandles(sym) {
+  S.candles = [];
+  renderChart();
+  if (!sym || !S.ws || S.ws.readyState !== 1) return;
+  S.chartRequestId = send({
+    ticks_history: sym,
+    adjust_start_time: 1,
+    count: 150,
+    end: "latest",
+    granularity: S.chartGranularity,
+    style: "candles",
+  });
+}
+
+function subscribeSymbolBatches(symbols) {
+  for (let i = 0; i < symbols.length; i += 50) {
+    const batch = symbols.slice(i, i + 50);
+    const reqId = send({ ticks: batch, subscribe: 1 });
+    if (reqId !== null) S.subscriptionRequests.set(reqId, { state: "active", symbols: batch });
+  }
+}
+
+function subscribeAllMarkets() {
+  if (S.subscribed.size) {
+    log("Le suivi de tous les indices est déjà actif");
+    return;
+  }
   if (!S.ws || S.ws.readyState !== 1) {
     log("Connexion Deriv en cours : réessaie dans un instant", "err");
     return;
   }
-  S.subscribed.add(sym);
-  fetchHistory(sym, 300);
-  send({ ticks: sym, subscribe: 1 });
-  log("Souscrit : " + sym, "ok");
+  const symbols = [...new Set(Object.values(SYMBOLS).flat())];
+  if (!symbols.length) {
+    log("Aucun indice disponible pour le suivi", "err");
+    return;
+  }
+  symbols.forEach(sym => S.subscribed.add(sym));
+  subscribeSymbolBatches(symbols);
+  fetchCandles(S.selected);
+  renderMarkets();
+  log(`Suivi et analyse démarrés pour ${symbols.length} indices`, "ok");
 }
 
-function unsubscribeTick(sym) {
-  if (!S.subscribed.has(sym)) return;
-  S.subscribed.delete(sym);
-  const subscriptionId = S.subscriptions[sym];
-  if (subscriptionId) send({ forget: subscriptionId });
-  delete S.subscriptions[sym];
-  log("Désouscrit : " + sym);
+function unsubscribeAllMarkets() {
+  if (!S.subscribed.size) return;
+  S.subscribed.clear();
+  for (const request of S.subscriptionRequests.values()) {
+    if (request.state === "active") request.state = "cancelled";
+  }
+  for (const subscriptionId of S.subscriptionIds) {
+    S.forgottenSubscriptionIds.add(subscriptionId);
+    send({ forget: subscriptionId });
+  }
+  S.subscriptionIds.clear();
   renderMarkets();
+  log("Suivi de tous les indices arrêté");
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -432,8 +520,26 @@ function handleTick(tick) {
   S.last[sym] = { price, prev, time: Date.now() };
 
   evaluateStrategies(sym, price);
-  renderMarkets();
+  if (sym === S.selected) updateCurrentCandle(tick);
+  updateMarketQuote(sym);
   if (sym === S.selected) renderChart();
+}
+
+function updateCurrentCandle(tick) {
+  const price = Number(tick.quote);
+  const epoch = Number(tick.epoch);
+  if (!Number.isFinite(price) || !Number.isFinite(epoch)) return;
+  const bucket = Math.floor(epoch / S.chartGranularity) * S.chartGranularity;
+  const last = S.candles[S.candles.length - 1];
+  if (last && bucket < last.epoch) return;
+  if (last && bucket === last.epoch) {
+    last.high = Math.max(last.high, price);
+    last.low = Math.min(last.low, price);
+    last.close = price;
+    return;
+  }
+  S.candles.push({ epoch: bucket, open: price, high: price, low: price, close: price });
+  if (S.candles.length > 180) S.candles.shift();
 }
 
 /* Évalue RSI + MA, génère signaux et gère la position simulée */
@@ -510,9 +616,10 @@ function emitSignal(sym, strategy, dir, price, reason, rsiVal) {
 function renderMarkets() {
   const list = SYMBOLS[document.getElementById("familySelect").value] || [];
   const el = document.getElementById("markets");
+  const totalSymbols = new Set(Object.values(SYMBOLS).flat()).size;
   if (!list.length) {
     el.innerHTML = '<div class="empty">Aucun marché dans cette catégorie.</div>';
-    document.getElementById("mktCount").textContent = `${S.subscribed.size} suivi${S.subscribed.size === 1 ? "" : "s"}`;
+    document.getElementById("mktCount").textContent = `${S.subscribed.size} / ${totalSymbols} suivis`;
     return;
   }
   el.innerHTML = list.map(sym => {
@@ -527,15 +634,28 @@ function renderMarkets() {
       <span class="mkt-price"><span class="px">${px !== null ? formatPrice(px) : "—"}</span><span class="chg ${cls}" title="Variation depuis le tick précédent">${px !== null ? (chg>=0?'+':'')+chg.toFixed(3)+'%' : "En attente"}</span></span>
     </button>`;
   }).join("");
-  document.getElementById("mktCount").textContent = `${S.subscribed.size} suivi${S.subscribed.size === 1 ? "" : "s"}`;
+  document.getElementById("mktCount").textContent = `${S.subscribed.size} / ${totalSymbols} suivis`;
   el.querySelectorAll(".mkt").forEach(d => {
     d.onclick = () => {
       S.selected = d.dataset.sym;
+      S.candles = [];
       renderMarkets();
       renderChart();
       if (!S.prices[S.selected] && S.ws && S.ws.readyState === 1) fetchHistory(S.selected);
+      fetchCandles(S.selected);
     };
   });
+}
+
+function updateMarketQuote(sym) {
+  const market = [...document.querySelectorAll("#markets .mkt")].find(button => button.dataset.sym === sym);
+  const latest = S.last[sym];
+  if (!market || !latest) return;
+  const change = latest.prev ? (latest.price - latest.prev) / latest.prev * 100 : 0;
+  market.querySelector(".px").textContent = formatPrice(latest.price);
+  const changeEl = market.querySelector(".chg");
+  changeEl.textContent = `${change >= 0 ? "+" : ""}${change.toFixed(3)}%`;
+  changeEl.className = `chg ${change >= 0 ? "pos" : "neg"}`;
 }
 
 function formatPrice(value) {
@@ -598,6 +718,10 @@ async function loadMarkets() {
     }
     renderMarkets();
     renderChart();
+    if (S.ws && S.ws.readyState === 1) {
+      fetchHistory(S.selected);
+      fetchCandles(S.selected);
+    }
   } catch (error) {
     log(`Marchés Deriv non actualisés : ${error.message}`, "err");
   }
@@ -653,68 +777,95 @@ function renderChart() {
   const canvas = document.getElementById("priceChart");
   const ctx = canvas.getContext("2d");
   const sym = S.selected;
+  const allCandles = S.candles;
   document.getElementById("chartSym").textContent = sym;
-  const arr = (S.prices[sym] || []).slice(-220);
+  const granularitySelect = document.getElementById("chartGranularity");
+  const granularityLabel = granularitySelect.selectedOptions[0]?.textContent || "1 minute";
+  document.getElementById("candleCount").textContent = `${allCandles.length} bougies · ${granularityLabel}`;
   const priceEl = document.getElementById("chartPrice");
   const changeEl = document.getElementById("chartChange");
-  if (arr.length) {
-    const change = arr[0] ? (arr[arr.length - 1] - arr[0]) / arr[0] * 100 : 0;
-    priceEl.textContent = arr[arr.length - 1].toLocaleString("fr-FR", { maximumFractionDigits: 6 });
-    changeEl.textContent = `${change >= 0 ? "+" : ""}${change.toFixed(3)} % sur ${arr.length} points`;
+  const lastPrice = S.last[sym]?.price ?? allCandles[allCandles.length - 1]?.close;
+  if (allCandles.length) {
+    const firstPrice = allCandles[0].open;
+    const change = firstPrice ? (allCandles[allCandles.length - 1].close - firstPrice) / firstPrice * 100 : 0;
+    priceEl.textContent = formatPrice(lastPrice);
+    changeEl.textContent = `${change >= 0 ? "+" : ""}${change.toFixed(3)} % sur ${allCandles.length} bougies`;
     changeEl.className = `change ${change >= 0 ? "pos" : "neg"}`;
   } else {
     priceEl.textContent = "—";
-    changeEl.textContent = "En attente du cours";
+    changeEl.textContent = "Chargement des bougies…";
     changeEl.className = "change";
   }
   const dpr = window.devicePixelRatio || 1;
-  const W = canvas.clientWidth, H = 260;
+  const W = Math.max(canvas.clientWidth, 1), H = 300;
   canvas.width = W * dpr; canvas.height = H * dpr;
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   ctx.clearRect(0, 0, W, H);
-  if (arr.length < 2) { ctx.fillStyle = "#8b93a7"; ctx.font = "12px sans-serif"; ctx.fillText("Souscris à un marché pour voir le graphique", 12, 24); return; }
-
-  const min = Math.min(...arr), max = Math.max(...arr), range = (max - min) || 1;
-  const padL = 10, padR = 10, padT = 14, padB = 18;
-  const x = i => padL + (i / (arr.length - 1)) * (W - padL - padR);
-  const y = v => padT + (1 - (v - min) / range) * (H - padT - padB);
-
-  // grille
-  ctx.strokeStyle = "#1e2530"; ctx.lineWidth = 1;
-  for (let g = 0; g <= 4; g++) {
-    const gy = padT + (g / 4) * (H - padT - padB);
-    ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(W - padR, gy); ctx.stroke();
+  if (!allCandles.length) {
+    ctx.fillStyle = "#8b93a7";
+    ctx.font = "12px sans-serif";
+    ctx.fillText("En attente des bougies Deriv…", 12, 24);
+    return;
   }
 
-  // price line
-  ctx.beginPath();
-  arr.forEach((v, i) => i ? ctx.lineTo(x(i), y(v)) : ctx.moveTo(x(i), y(v)));
-  ctx.strokeStyle = "#42a5f5"; ctx.lineWidth = 2; ctx.stroke();
+  const padL = 94, padR = 10, padT = 14, padB = 18;
+  const plotW = Math.max(1, W - padL - padR);
+  const maxBars = Math.max(24, Math.floor(plotW / 5));
+  const candles = allCandles.slice(-Math.min(150, maxBars));
+  let min = Math.min(...candles.map(candle => candle.low));
+  let max = Math.max(...candles.map(candle => candle.high));
+  const padding = (max - min) * 0.06 || Math.abs(max) * 0.0001 || 1;
+  min -= padding;
+  max += padding;
+  const range = max - min;
+  const plotH = H - padT - padB;
+  const slot = plotW / candles.length;
+  const x = i => padL + (i + 0.5) * slot;
+  const y = value => padT + (1 - (value - min) / range) * plotH;
 
-  // SMA lines (sur les 220 derniers points)
-  const full = S.prices[sym];
-  const offset = full.length - arr.length;
+  ctx.strokeStyle = "#1e2530"; ctx.lineWidth = 1;
+  ctx.fillStyle = "#8b93a7";
+  ctx.font = "10px monospace";
+  ctx.textAlign = "right";
+  for (let g = 0; g <= 4; g++) {
+    const value = max - (g / 4) * range;
+    const gy = y(value);
+    ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(W - padR, gy); ctx.stroke();
+    ctx.fillText(formatPrice(value), padL - 6, gy + 3);
+  }
+
+  candles.forEach((candle, i) => {
+    const color = candle.close >= candle.open ? "#36c9a0" : "#ff6677";
+    const center = x(i);
+    const bodyTop = y(Math.max(candle.open, candle.close));
+    const bodyBottom = y(Math.min(candle.open, candle.close));
+    const bodyWidth = Math.max(1, Math.min(9, slot * 0.62));
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(center, y(candle.high));
+    ctx.lineTo(center, y(candle.low));
+    ctx.stroke();
+    ctx.fillStyle = color;
+    ctx.fillRect(center - bodyWidth / 2, bodyTop, bodyWidth, Math.max(1, bodyBottom - bodyTop));
+  });
+
   function drawSMA(win, color) {
+    if (candles.length < win) return;
     ctx.beginPath(); let started = false;
-    for (let i = 0; i < arr.length; i++) {
-      const end = offset + i + 1;
-      if (end < win) continue;
-      const seg = full.slice(end - win, end);
-      const m = seg.reduce((a,b)=>a+b,0) / win;
+    let sum = 0;
+    for (let i = 0; i < candles.length; i++) {
+      sum += candles[i].close;
+      if (i >= win) sum -= candles[i - win].close;
+      if (i < win - 1) continue;
+      const m = sum / win;
       if (!started) { ctx.moveTo(x(i), y(m)); started = true; } else ctx.lineTo(x(i), y(m));
     }
     ctx.strokeStyle = color; ctx.lineWidth = 1.4; ctx.stroke();
   }
-  if (arr.length >= S.params.maShort) drawSMA(S.params.maShort, "#ffb300");
-  if (arr.length >= S.params.maLong) drawSMA(S.params.maLong, "#ab47bc");
-
-  // prix courant
-  const lastV = arr[arr.length - 1];
-  ctx.fillStyle = "#e6eaf2"; ctx.font = "bold 13px monospace";
-  ctx.fillText(lastV.toFixed(3), W - 90, y(lastV) - 6);
-  ctx.fillStyle = "#8b93a7"; ctx.font = "10px monospace";
-  ctx.fillText(max.toFixed(2), padL, padT + 8);
-  ctx.fillText(min.toFixed(2), padL, H - 4);
+  drawSMA(S.params.maShort, "#f6c75a");
+  drawSMA(S.params.maLong, "#c3a0ff");
+  ctx.textAlign = "left";
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -781,16 +932,19 @@ function init() {
   document.getElementById("familySelect").onchange = e => {
     const list = SYMBOLS[e.target.value] || [];
     if (list.length && !list.includes(S.selected)) S.selected = list[0];
+    S.candles = [];
     renderMarkets();
     renderChart();
-    if (list.length && !S.prices[S.selected] && S.ws && S.ws.readyState === 1) fetchHistory(S.selected);
+    if (list.length && S.ws && S.ws.readyState === 1) {
+      if (!S.prices[S.selected]) fetchHistory(S.selected);
+      fetchCandles(S.selected);
+    }
   };
-  document.getElementById("btnSubscribe").onclick = () => {
-    subscribeTick(S.selected);
-  };
-  document.getElementById("btnUnsub").onclick = () => {
-    [...S.subscribed].forEach(unsubscribeTick);
-    S.subscribed.clear(); renderMarkets();
+  document.getElementById("btnSubscribe").onclick = subscribeAllMarkets;
+  document.getElementById("btnUnsub").onclick = unsubscribeAllMarkets;
+  document.getElementById("chartGranularity").onchange = e => {
+    S.chartGranularity = Number(e.target.value);
+    fetchCandles(S.selected);
   };
   document.getElementById("btnBacktest").onclick = runBacktest;
 
