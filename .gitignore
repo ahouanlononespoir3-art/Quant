@@ -11,3 +11,6 @@ trades_*.csv
 scan_results_*.csv
 .env
 node_modules/
+
+.vercel
+.env*
