@@ -201,6 +201,7 @@ const S = {
   ws: null, connected: false, subscribed: new Set(),
   prices: {},          // symbol -> [prices]
   last: {},            // symbol -> {price, prev, time}
+  maSpread: {},        // symbol -> previous SMA spread
   positions: {},       // symbol -> {dir, entry, time}
   signals: [],
   selected: "R_75",
@@ -350,10 +351,10 @@ function evaluateStrategies(sym, price) {
 
   // ── MA crossover ──
   if (sShort !== null && sLong !== null) {
-    const prevSignals = sym._ms;
+    const prevSignals = S.maSpread[sym];
     const crossUp = prevSignals !== undefined && prevSignals <= 0 && sShort > sLong;
     const crossDown = prevSignals !== undefined && prevSignals >= 0 && sShort < sLong;
-    sym._ms = sShort - sLong;
+    S.maSpread[sym] = sShort - sLong;
     if (crossUp) emitSignal(sym, "Croisement MA", 1, price, `SMA${p.maShort} croise au-dessus de SMA${p.maLong}`, null);
     if (crossDown) emitSignal(sym, "Croisement MA", -1, price, `SMA${p.maShort} croise sous SMA${p.maLong}`, null);
   }
