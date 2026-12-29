@@ -2,6 +2,9 @@
   "version": 2,
   "routes": [
     { "src": "/api/(.*)", "dest": "/api/index.py" },
+    { "src": "/manifest.webmanifest", "dest": "/frontend/manifest.webmanifest" },
+    { "src": "/service-worker.js", "dest": "/frontend/service-worker.js" },
+    { "src": "/icons/(.*)", "dest": "/frontend/icons/$1" },
     { "src": "/(.*)", "dest": "/frontend/index.html" }
   ],
   "functions": {

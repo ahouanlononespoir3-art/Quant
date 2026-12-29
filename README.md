@@ -43,10 +43,12 @@ Puis ouvrez **http://127.0.0.1:5000** dans votre navigateur. Le dashboard affich
 en temps réel :
 
 - Tous les indices synthétiques actifs transmis par Deriv, sans les paniers Forex/commodités
-- Le choix du capital initial de simulation avant l'ouverture de positions
+- Le choix du capital initial et de sa devise avant l'ouverture de positions
+- L'installation du dashboard comme application mobile depuis le navigateur
 - **Équité / Cash** avec mini-graphe de la courbe d'équité
 - **Positions ouvertes** (sens, prix d'entrée, prix actuel, PnL non réalisé)
 - **Derniers signaux** générés par les stratégies (avec raison, SL et TP)
+- Le bouton d'arrêt ferme les positions au dernier cours connu
 - **Journal** des événements (ouverture/fermeture de position, statut connexion)
 
 Le flux temps réel passe par **SSE** (`/api/events`) alimenté par le moteur

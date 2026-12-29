@@ -2,7 +2,12 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#080c14">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icons/icon-192.png">
 <title>QUANT · Cours Deriv et stratégies simulées</title>
 <style>
 :root {
@@ -121,12 +126,13 @@ canvas{width:100%;display:block}
   <div>
     <div class="eyebrow">Marchés synthétiques · données Deriv</div>
     <h1>QUANT <span>·</span> Tableau de bord</h1>
-    <p class="subtitle">Suivi des cours en direct et simulation de stratégies</p>
+    <p class="subtitle">Suivi en direct · Sur mobile : Installer ou Ajouter à l’écran d’accueil depuis le menu du navigateur</p>
   </div>
   <div class="status-group">
     <div class="chip"><div class="dot" id="wsDot"></div><span id="wsText">Deriv déconnecté</span></div>
     <div class="chip" id="apiChip">API</div>
     <div class="chip demo-chip">Simulation · aucun ordre réel</div>
+    <button id="installApp" class="primary" hidden>Installer l’application</button>
   </div>
 </div>
 
@@ -143,8 +149,8 @@ canvas{width:100%;display:block}
           <option value="Jump">Jump (JD)</option>
           <option value="Crash/Boom">Crash/Boom</option>
         </select>
-        <button id="btnSubscribe" class="primary">Suivre tous les indices</button>
-        <button id="btnUnsub">Tout arrêter</button>
+        <button id="btnSubscribe" class="primary">Lancer la simulation sur tous les indices</button>
+        <button id="btnUnsub">Tout arrêter et fermer</button>
       </div>
       <div id="markets"></div>
     </div>
@@ -217,9 +223,17 @@ canvas{width:100%;display:block}
         <label class="control" style="max-width:230px">Capital initial simulé
           <input id="simulationCapital" type="number" value="10000" min="1" step="0.01" inputmode="decimal">
         </label>
+        <label class="control" style="max-width:150px">Devise
+          <select id="simulationCurrency">
+            <option value="USD">USD · dollar US</option>
+            <option value="EUR">EUR · euro</option>
+            <option value="GBP">GBP · livre</option>
+            <option value="CAD">CAD · dollar canadien</option>
+          </select>
+        </label>
         <button id="applySimulationCapital" class="primary">Appliquer / réinitialiser</button>
       </div>
-      <p class="section-note">Le capital peut être réinitialisé lorsqu'aucune position n'est ouverte.</p>
+      <p class="section-note">La devise s’applique au capital et aux PnL simulés, sans conversion externe. Réinitialisation possible sans position ouverte.</p>
       <div class="kpi">
         <div class="it"><div class="l">Solde simulé</div><div class="v" id="equity">10000.00</div></div>
         <div class="it"><div class="l">Résultat réalisé</div><div class="v" id="realized">0.00</div></div>
@@ -275,6 +289,7 @@ const WS_URL = "wss://api.derivws.com/trading/v1/options/ws/public";
    Pour GitHub Pages (frontend statique), définir window.API_BASE
    dans un config.js ou via ?api=https://mon-app.vercel.app */
 const API_BASE = (window.API_BASE || new URLSearchParams(location.search).get("api") || "").replace(/\/$/, "");
+let deferredInstallPrompt = null;
 let SYMBOLS = {
   "Volatility": ["R_10","R_25","R_50","R_75","R_100","1HZ10V","1HZ15V","1HZ25V","1HZ30V","1HZ50V","1HZ75V","1HZ90V","1HZ100V","RB100","RB200"],
   "Step Index": ["stpRNG","stpRNG2","stpRNG3","stpRNG4","stpRNG5"],
@@ -325,7 +340,7 @@ const S = {
   positions: {},       // symbol -> {dir, entry, time}
   signals: [],
   selected: "R_75",
-  initialCapital: 10000, cash: 10000, realized: 0,
+  initialCapital: 10000, currency: "USD", cash: 10000, realized: 0,
   params: { rsiPeriod:14, rsiOversold:30, rsiOverbought:70, rsiExit:50, maShort:20, maLong:50 },
   reqId: 100,
 };
@@ -572,7 +587,7 @@ function handleSignalHistory(msg) {
 
 function subscribeAllMarkets() {
   if (S.subscribed.size) {
-    log("Le suivi de tous les indices est déjà actif");
+    log("La simulation suit déjà tous les indices disponibles");
     return;
   }
   if (!S.ws || S.ws.readyState !== 1) {
@@ -589,11 +604,22 @@ function subscribeAllMarkets() {
   fetchSignalHistories(symbols);
   fetchCandles(S.selected);
   renderMarkets();
-  log(`Suivi démarré pour ${symbols.length} indices; préparation des historiques RSI/MA`, "ok");
+  log(`Simulation démarrée sur ${symbols.length} indices; préparation des historiques RSI/MA`, "ok");
 }
 
 function unsubscribeAllMarkets() {
-  if (!S.subscribed.size) return;
+  const openPositions = Object.entries(S.positions);
+  if (!S.subscribed.size && !openPositions.length) return;
+  let closedCount = 0;
+  for (const [sym, position] of openPositions) {
+    const price = Number.isFinite(S.last[sym]?.price) ? S.last[sym].price : position.lastPrice;
+    if (!Number.isFinite(price) || price <= 0) {
+      log(`Impossible de fermer ${sym} : aucun dernier cours valide disponible`, "err");
+      continue;
+    }
+    closePosition(sym, price, "Arrêt du suivi");
+    closedCount++;
+  }
   S.subscribed.clear();
   for (const request of S.subscriptionRequests.values()) {
     if (request.state === "active") request.state = "cancelled";
@@ -606,7 +632,7 @@ function unsubscribeAllMarkets() {
   S.signalHistoryQueue = [];
   S.signalHistoryRequests.clear();
   renderMarkets();
-  log("Suivi de tous les indices arrêté");
+  log(`Suivi arrêté; ${closedCount} position(s) fermée(s) au dernier cours connu`, "ok");
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -868,6 +894,7 @@ function openPosition(sym, signal) {
   S.positions[sym] = {
     dir: signal.dir,
     entry: signal.price,
+    lastPrice: signal.price,
     time: signal.t,
     strategy: signal.strategy,
     stopLoss: signal.stopLoss,
@@ -885,6 +912,7 @@ function openPosition(sym, signal) {
 function manageOpenPosition(sym, price, epoch) {
   const position = S.positions[sym];
   if (!position) return;
+  position.lastPrice = price;
   const candles = closedSignalCandles(sym, position.atrGranularity, epoch);
   const currentAtr = calculateATR(candles) || position.atr;
   const favorableMove = (price - position.entry) * position.dir;
@@ -912,7 +940,7 @@ function closePosition(sym, price, reason) {
   const pnl = pnlPct * S.cash;
   S.cash += pnl;
   S.realized += pnl;
-  log(`■ FERMETURE ${sym} @ ${price} — PnL ${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} (${(pnlPct*100).toFixed(2)}%) — ${reason}`,
+  log(`■ FERMETURE ${sym} @ ${price} — PnL ${formatMoney(pnl)} (${(pnlPct*100).toFixed(2)}%) — ${reason}`,
       pnl >= 0 ? "ok" : "err");
   delete S.positions[sym];
   const signal = S.activeSignals[sym];
@@ -985,6 +1013,15 @@ function formatPrice(value) {
     minimumFractionDigits: 2,
     maximumFractionDigits: 6,
   });
+}
+
+function formatMoney(value) {
+  return new Intl.NumberFormat("fr-FR", {
+    style: "currency",
+    currency: S.currency,
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(value);
 }
 
 function escapeHtml(value) {
@@ -1065,7 +1102,7 @@ function renderPositions() {
       <td>${formatPrice(p.stopLoss)}${p.trailing ? " · suivi" : ""}</td>
       <td>${formatPrice(p.takeProfit)}</td>
       <td>${formatPrice(cur)}</td>
-      <td class="${pnl>=0?'pos':'neg'}">${pnl>=0?'+':''}${pnl.toFixed(2)} (${(pnlPct*100).toFixed(2)}%)</td>
+      <td class="${pnl>=0?'pos':'neg'}">${formatMoney(pnl)} (${(pnlPct*100).toFixed(2)}%)</td>
     </tr>`;
   }
   html += `</table>`;
@@ -1084,7 +1121,7 @@ function updatePositionRow(sym) {
   row.cells[3].textContent = `${formatPrice(position.stopLoss)}${position.trailing ? " · suivi" : ""}`;
   row.cells[4].textContent = formatPrice(position.takeProfit);
   row.cells[5].textContent = formatPrice(price);
-  row.cells[6].textContent = `${pnl >= 0 ? "+" : ""}${pnl.toFixed(2)} (${(pnlPct * 100).toFixed(2)}%)`;
+  row.cells[6].textContent = `${formatMoney(pnl)} (${(pnlPct * 100).toFixed(2)}%)`;
   row.cells[6].className = pnl >= 0 ? "pos" : "neg";
 }
 
@@ -1105,8 +1142,8 @@ function renderSignals() {
 }
 
 function updateKPI() {
-  document.getElementById("equity").textContent = S.cash.toFixed(2);
-  document.getElementById("realized").textContent = S.realized.toFixed(2);
+  document.getElementById("equity").textContent = formatMoney(S.cash);
+  document.getElementById("realized").textContent = formatMoney(S.realized);
   document.getElementById("realized").className = "v " + (S.realized >= 0 ? "pos" : "neg");
   document.getElementById("nPos").textContent = Object.keys(S.positions).length;
 }
@@ -1114,6 +1151,7 @@ function updateKPI() {
 function applySimulationCapital() {
   const input = document.getElementById("simulationCapital");
   const capital = Number(input.value);
+  const currency = document.getElementById("simulationCurrency").value;
   if (!Number.isFinite(capital) || capital <= 0) {
     log("Capital initial invalide : saisis un montant supérieur à zéro.", "err");
     input.focus();
@@ -1124,10 +1162,41 @@ function applySimulationCapital() {
     return;
   }
   S.initialCapital = capital;
+  S.currency = currency;
   S.cash = capital;
   S.realized = 0;
   updateKPI();
-  log(`Capital de départ simulé fixé à ${formatPrice(capital)}`, "ok");
+  log(`Capital de départ simulé fixé à ${formatMoney(capital)}`, "ok");
+}
+
+function setupPWA() {
+  const installButton = document.getElementById("installApp");
+  if ("serviceWorker" in navigator) {
+    navigator.serviceWorker.register("/service-worker.js")
+      .catch(error => log(`Installation hors ligne indisponible : ${error.message}`, "err"));
+  }
+  window.addEventListener("beforeinstallprompt", event => {
+    event.preventDefault();
+    deferredInstallPrompt = event;
+    installButton.hidden = false;
+  });
+  installButton.onclick = async () => {
+    if (!deferredInstallPrompt) return;
+    const promptEvent = deferredInstallPrompt;
+    deferredInstallPrompt = null;
+    installButton.hidden = true;
+    try {
+      await promptEvent.prompt();
+      const choice = await promptEvent.userChoice;
+      log(choice.outcome === "accepted" ? "Application Quant installée" : "Installation annulée");
+    } catch (error) {
+      log(`Installation impossible : ${error.message}`, "err");
+    }
+  };
+  window.addEventListener("appinstalled", () => {
+    installButton.hidden = true;
+    log("Application Quant installée", "ok");
+  });
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
@@ -1303,6 +1372,7 @@ function log(msg, cls = "") {
 function init() {
   // Remplir le sélecteur de backtest
   updateSymbolSelectors();
+  setupPWA();
 
   connectWS();
   renderMarkets();
