@@ -99,19 +99,7 @@ def config():
                 "params": {
                     "rsi_period": {"type": "int", "default": 14},
                     "oversold":   {"type": "float", "default": 30.0},
-                    "overbought": {"type": "float", "default": 70.0},
                     "exit_level": {"type": "float", "default": 50.0},
-                },
-            },
-            "rsi_ma": {
-                "label": "Confluence RSI + MA",
-                "description": "Signaux RSI confirmés par un croisement de moyennes mobiles",
-                "params": {
-                    "rsi_period": {"type": "int", "default": 14},
-                    "oversold": {"type": "float", "default": 30.0},
-                    "overbought": {"type": "float", "default": 70.0},
-                    "short_window": {"type": "int", "default": 20},
-                    "long_window": {"type": "int", "default": 50},
                 },
             },
         },
@@ -141,11 +129,7 @@ def config():
 @app.route("/api/backtest")
 def backtest():
     from quant.backtest import Backtest
-    from quant.strategy import (
-        MACrossoverStrategy,
-        RSIReversionStrategy,
-        RSIMACrossoverStrategy,
-    )
+    from quant.strategy import MACrossoverStrategy, RSIReversionStrategy
 
     symbol      = request.args.get("symbol", "R_75").upper()
     strategy_n  = request.args.get("strategy", "rsi_reversion")
@@ -157,8 +141,7 @@ def backtest():
 
     p = {}
     for key, fn in (("short_window", int), ("long_window", int),
-                    ("rsi_period", int), ("oversold", float),
-                    ("overbought", float), ("exit_level", float)):
+                    ("rsi_period", int), ("oversold", float), ("exit_level", float)):
         val = request.args.get(key)
         if val is not None:
             try: p[key] = fn(val)
@@ -175,23 +158,10 @@ def backtest():
     if strategy_n == "croisement_ma":
         strat = MACrossoverStrategy(data, p.get("short_window", 20),
                                     p.get("long_window", 50))
-    elif strategy_n == "rsi_ma":
-        strat = RSIMACrossoverStrategy(
-            data,
-            rsi_period=p.get("rsi_period", 14),
-            oversold=p.get("oversold", 30.0),
-            overbought=p.get("overbought", 70.0),
-            short_window=p.get("short_window", 20),
-            long_window=p.get("long_window", 50),
-        )
     else:
-        strat = RSIReversionStrategy(
-            data,
-            period=p.get("rsi_period", 14),
-            oversold=p.get("oversold", 30.0),
-            exit_level=p.get("exit_level", 50.0),
-            overbought=p.get("overbought", 70.0),
-        )
+        strat = RSIReversionStrategy(data, p.get("rsi_period", 14),
+                                     p.get("oversold", 30.0),
+                                     p.get("exit_level", 50.0))
 
     bt = Backtest(strat, data, initial_capital=10_000.0,
                   commission=0.001, slippage=0.0005)
@@ -203,8 +173,7 @@ def backtest():
     if not td.empty:
         cols = [c for c in ("direction", "entry_date", "exit_date",
                             "entry_price", "exit_price", "pnl", "pnl_pct",
-                            "stop_loss", "take_profit", "final_stop_loss",
-                            "exit_reason", "holding_days") if c in td.columns]
+                            "holding_days") if c in td.columns]
         trades_rows = td[cols].tail(15).to_dict(orient="records")
         for r in trades_rows:
             for k in ("entry_date", "exit_date"):
@@ -264,11 +233,7 @@ def scan():
     if request.method == "OPTIONS":
         return Response(status=204)
     from quant.backtest import Backtest
-    from quant.strategy import (
-        MACrossoverStrategy,
-        RSIReversionStrategy,
-        RSIMACrossoverStrategy,
-    )
+    from quant.strategy import MACrossoverStrategy, RSIReversionStrategy
 
     body = request.get_json(silent=True) or {}
     symbols = (body.get("symbols") or ["R_75"])[:20]
@@ -288,12 +253,9 @@ def scan():
             continue
         if data is None or len(data) < 200:
             continue
-        if strategy_n == "croisement_ma":
-            strat = MACrossoverStrategy(data, 20, 50)
-        elif strategy_n == "rsi_ma":
-            strat = RSIMACrossoverStrategy(data, 14, 30.0, 70.0, 20, 50)
-        else:
-            strat = RSIReversionStrategy(data, 14, 30.0, 50.0, 70.0)
+        strat = (MACrossoverStrategy(data, 20, 50)
+                 if strategy_n == "croisement_ma"
+                 else RSIReversionStrategy(data, 14, 30.0, 50.0))
         bt = Backtest(strat, data, initial_capital=10_000.0,
                       commission=0.001, slippage=0.0005)
         bt.run()

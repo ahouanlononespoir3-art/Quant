@@ -13,13 +13,8 @@ aucun compte requis, les données sont publiques.
 - **Stratégies prêtes** ([quant/strategy.py](quant/strategy.py)) :
   - Croisement de moyennes mobiles (trend-following)
   - Réversion RSI (Wilder)
-  - Confluence RSI + moyennes mobiles
 - **Moteur de backtest** ([quant/backtest.py](quant/backtest.py)) : commission,
-  slippage, position tout-aller long/short, registre de trades, sorties
-  automatiques au SL/TP et stop suiveur basé sur l'ATR. Le RSI utilise un SL
-  de 1,5×ATR et un TP de 3×ATR; le croisement MA utilise 2×ATR et 3×ATR.
-  La confluence utilise les obstacles techniques et exige un ratio rendement/
-  risque d'au moins 2.
+  slippage, position tout-aller long/short, registre de trades.
 - **Métriques** ([quant/metrics.py](quant/metrics.py)) : CAGR, Sharpe, Sortino,
   Max drawdown, win rate, profit factor.
 - **Scan systématique** ([run_all.py](run_all.py)) : teste **tous** les indices
@@ -47,7 +42,7 @@ en temps réel :
 - L'installation du dashboard comme application mobile depuis le navigateur
 - **Équité / Cash** avec mini-graphe de la courbe d'équité
 - **Positions ouvertes** (sens, prix d'entrée, prix actuel, PnL non réalisé)
-- **Derniers signaux** générés par les stratégies (avec raison, SL et TP)
+- **Derniers signaux** générés par les stratégies (avec raison et confiance)
 - Le bouton d'arrêt ferme les positions au dernier cours connu
 - **Journal** des événements (ouverture/fermeture de position, statut connexion)
 
