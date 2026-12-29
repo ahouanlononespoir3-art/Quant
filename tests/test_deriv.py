@@ -61,6 +61,33 @@ class DerivClientTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(filtered.iloc[0]["symbol"], "R_75")
         self.assertEqual(filtered.iloc[0]["display_name"], "Volatility 75 Index")
 
+    def test_filter_synthetic_excludes_baskets_but_keeps_daily_indices(self):
+        client = DerivClient()
+        symbols = [
+            {
+                "symbol": "RDBEAR",
+                "display_name": "Bear Market Index",
+                "market": "synthetic_index",
+                "submarket": "random_daily",
+            },
+            {
+                "symbol": "WLDAUD",
+                "display_name": "AUD Basket",
+                "market": "synthetic_index",
+                "submarket": "forex_basket",
+            },
+            {
+                "symbol": "WLDXAU",
+                "display_name": "Gold Basket",
+                "market": "synthetic_index",
+                "submarket": "commodity_basket",
+            },
+        ]
+
+        filtered = client.filter_synthetic(symbols)
+
+        self.assertEqual(filtered["symbol"].tolist(), ["RDBEAR"])
+
 
 if __name__ == "__main__":
     unittest.main()

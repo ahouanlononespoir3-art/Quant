@@ -135,7 +135,7 @@ canvas{width:100%;display:block}
   <div>
     <div class="card">
       <h2>Marchés disponibles <span class="tag" id="mktCount">0 suivi</span></h2>
-      <p class="section-note">Choisis un marché pour afficher ses bougies. Le suivi analyse tous les indices en parallèle.</p>
+      <p class="section-note">Choisis un marché pour afficher ses bougies. Le suivi analyse tous les indices synthétiques actifs de Deriv en parallèle, hors paniers Forex et matières premières.</p>
       <div class="market-toolbar">
         <select id="familySelect">
           <option value="Volatility">Volatility (R_)</option>
@@ -213,8 +213,15 @@ canvas{width:100%;display:block}
   <div>
     <div class="card">
       <h2>Équité & Positions</h2>
+      <div class="row" style="align-items:end;margin-bottom:12px">
+        <label class="control" style="max-width:230px">Capital initial simulé
+          <input id="simulationCapital" type="number" value="10000" min="1" step="0.01" inputmode="decimal">
+        </label>
+        <button id="applySimulationCapital" class="primary">Appliquer / réinitialiser</button>
+      </div>
+      <p class="section-note">Le capital peut être réinitialisé lorsqu'aucune position n'est ouverte.</p>
       <div class="kpi">
-        <div class="it"><div class="l">Capital simulé</div><div class="v" id="equity">10000.00</div></div>
+        <div class="it"><div class="l">Solde simulé</div><div class="v" id="equity">10000.00</div></div>
         <div class="it"><div class="l">Résultat réalisé</div><div class="v" id="realized">0.00</div></div>
         <div class="it"><div class="l">Positions</div><div class="v" id="nPos">0</div></div>
       </div>
@@ -274,7 +281,6 @@ let SYMBOLS = {
   "Jump":       ["JD10","JD25","JD50","JD75","JD100"],
   "Crash/Boom": ["CRASH50","CRASH99","CRASH100","CRASH150N","CRASH200","CRASH300N","CRASH500","CRASH600","CRASH900","CRASH1000","BOOM50","BOOM99","BOOM100","BOOM150N","BOOM200","BOOM300N","BOOM500","BOOM600","BOOM900","BOOM1000"],
   "Daily":      ["RDBEAR","RDBULL"],
-  "Baskets":    ["WLDAUD","WLDEUR","WLDGBP","WLDUSD","WLDXAU"],
 };
 const FAMILY_LABELS = {
   "Volatility": "Volatilité et indices aléatoires",
@@ -283,7 +289,6 @@ const FAMILY_LABELS = {
   "Crash/Boom": "Indices Crash et Boom",
   "HF Index": "Indices haute fréquence",
   "Daily": "Indices quotidiens",
-  "Baskets": "Paniers de marchés",
   "Other": "Autres indices",
 };
 const SUBMARKET_FAMILY = {
@@ -292,8 +297,6 @@ const SUBMARKET_FAMILY = {
   "jump_index": "Jump",
   "crash_index": "Crash/Boom",
   "random_daily": "Daily",
-  "forex_basket": "Baskets",
-  "commodity_basket": "Baskets",
 };
 let SYMBOL_NAMES = {};
 const BUFFER_MAX = 600;
@@ -322,7 +325,7 @@ const S = {
   positions: {},       // symbol -> {dir, entry, time}
   signals: [],
   selected: "R_75",
-  cash: 10000, realized: 0,
+  initialCapital: 10000, cash: 10000, realized: 0,
   params: { rsiPeriod:14, rsiOversold:30, rsiOverbought:70, rsiExit:50, maShort:20, maLong:50 },
   reqId: 100,
 };
@@ -1108,6 +1111,25 @@ function updateKPI() {
   document.getElementById("nPos").textContent = Object.keys(S.positions).length;
 }
 
+function applySimulationCapital() {
+  const input = document.getElementById("simulationCapital");
+  const capital = Number(input.value);
+  if (!Number.isFinite(capital) || capital <= 0) {
+    log("Capital initial invalide : saisis un montant supérieur à zéro.", "err");
+    input.focus();
+    return;
+  }
+  if (Object.keys(S.positions).length) {
+    log("Capital non modifié : attends la fermeture de toutes les positions avant de réinitialiser.", "err");
+    return;
+  }
+  S.initialCapital = capital;
+  S.cash = capital;
+  S.realized = 0;
+  updateKPI();
+  log(`Capital de départ simulé fixé à ${formatPrice(capital)}`, "ok");
+}
+
 /* ════════════════════════════════════════════════════════════════════════════
    GRAPHIQUE CANVAS
    ════════════════════════════════════════════════════════════════════════════ */
@@ -1303,6 +1325,7 @@ function init() {
     fetchCandles(S.selected);
   };
   document.getElementById("btnBacktest").onclick = runBacktest;
+  document.getElementById("applySimulationCapital").onclick = applySimulationCapital;
 
   // Params live
   ["rsiPeriod","rsiOversold","rsiOverbought","rsiExit","maShort","maLong"].forEach(id => {

@@ -104,11 +104,14 @@ class DerivClient:
         """
         keywords = ("synthetic", "volatility", "crash", "boom", "jump",
                     "step index", "high frequency", "high-frequency")
+        non_index_submarkets = {"forex_basket", "commodity_basket"}
         rows = []
         for sym in symbols:
             symbol = sym.get("symbol") or sym.get("underlying_symbol", "")
             market = (sym.get("market") or "").lower()
             submarket = (sym.get("submarket") or "").lower()
+            if submarket in non_index_submarkets:
+                continue
             name = (
                 sym.get("display_name")
                 or sym.get("underlying_symbol_name")

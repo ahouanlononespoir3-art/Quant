@@ -8,7 +8,8 @@ aucun compte requis, les données sont publiques.
 ## Fonctionnalités
 
 - **Client WebSocket Deriv** ([quant/deriv.py](quant/deriv.py)) : connexion,
-  listing des symboles, téléchargement d'historique OHLCV.
+  listing de tous les indices synthétiques actifs (hors paniers de marchés),
+  téléchargement d'historique OHLCV.
 - **Stratégies prêtes** ([quant/strategy.py](quant/strategy.py)) :
   - Croisement de moyennes mobiles (trend-following)
   - Réversion RSI (Wilder)
@@ -41,6 +42,8 @@ python app.py
 Puis ouvrez **http://127.0.0.1:5000** dans votre navigateur. Le dashboard affiche
 en temps réel :
 
+- Tous les indices synthétiques actifs transmis par Deriv, sans les paniers Forex/commodités
+- Le choix du capital initial de simulation avant l'ouverture de positions
 - **Équité / Cash** avec mini-graphe de la courbe d'équité
 - **Positions ouvertes** (sens, prix d'entrée, prix actuel, PnL non réalisé)
 - **Derniers signaux** générés par les stratégies (avec raison, SL et TP)
