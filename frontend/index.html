@@ -76,6 +76,7 @@ tr:last-child td{border-bottom:none}
 .sig .sh{display:flex;justify-content:space-between;align-items:center}
 .sig .t{color:var(--dim);font-size:10px}
 .sig .r{color:var(--dim);font-size:11px;margin-top:3px}
+#positions{overflow-x:auto}
 canvas{width:100%;display:block}
 .empty{color:var(--dim);font-style:italic;text-align:center;padding:16px;font-size:12px}
 .kpi{display:flex;gap:16px;flex-wrap:wrap}
@@ -86,11 +87,6 @@ canvas{width:100%;display:block}
 .control{display:flex;flex-direction:column;gap:5px;flex:1;min-width:130px;font-size:11px;color:var(--dim)}
 .control input,.control select{width:100%}
 .bt-controls{display:grid;grid-template-columns:repeat(4,minmax(110px,1fr)) auto;gap:9px;align-items:end}
-.metric-guide{margin-top:12px;border-top:1px solid var(--border);padding-top:10px;color:var(--dim);font-size:12px}
-.metric-guide summary{cursor:pointer;color:#c0ccdf;font-weight:600}
-.metric-guide dl{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
-.metric-guide dt{color:var(--text);font-weight:650;margin-bottom:3px}
-.metric-guide dd{line-height:1.45}
 .backtest-warning{font-size:11px;color:#d8c28c;background:rgba(246,199,90,.07);border:1px solid rgba(246,199,90,.18);padding:9px 11px;border-radius:8px;margin-top:12px}
 #log{max-height:170px;overflow-y:auto;font-family:var(--mono);font-size:11px}
 .log-line{padding:2px 0;color:var(--dim)}
@@ -113,7 +109,6 @@ canvas{width:100%;display:block}
   .kpi{gap:7px}
   .kpi .it{min-width:calc(50% - 7px);padding:9px}
   .kpi .v{font-size:17px}
-  .metric-guide dl{grid-template-columns:1fr}
 }
 </style>
 </head>
@@ -146,7 +141,7 @@ canvas{width:100%;display:block}
           <option value="Jump">Jump (JD)</option>
           <option value="Crash/Boom">Crash/Boom</option>
         </select>
-        <button id="btnSubscribe" class="primary">Lancer la simulation sur tous les indices</button>
+        <button id="btnSubscribe" class="primary">Lancer</button>
         <button id="btnUnsub">Tout arrêter et fermer</button>
       </div>
       <div id="markets"></div>
@@ -184,6 +179,7 @@ canvas{width:100%;display:block}
         <label class="control">Stratégie<select id="btStrategy">
           <option value="rsi_reversion">Réversion RSI</option>
           <option value="croisement_ma">Croisement des moyennes</option>
+          <option value="rsi_ma">Confluence RSI + MA</option>
         </select></label>
         <label class="control">Durée d'une bougie<select id="btGran">
           <option value="3600">1 h</option>
@@ -196,17 +192,6 @@ canvas{width:100%;display:block}
         <button id="btnBacktest" class="primary">Lancer la simulation</button>
       </div>
       <div id="btResult" style="margin-top:12px"><div class="empty">Lance une simulation pour afficher ses résultats.</div></div>
-      <details class="metric-guide">
-        <summary>Comprendre les résultats</summary>
-        <dl>
-          <div><dt>Rendement annualisé (CAGR)</dt><dd>Rendement moyen ramené à une année sur la période testée. Ce n'est pas une prévision.</dd></div>
-          <div><dt>Rendement par rapport au risque (Sharpe)</dt><dd>Compare le rendement à ses variations. Plus haut indique un parcours historiquement plus régulier, pas une certitude de gain.</dd></div>
-          <div><dt>Baisse maximale</dt><dd>Plus forte baisse entre un sommet de la courbe et le creux qui suit.</dd></div>
-          <div><dt>Trades gagnants</dt><dd>Part des transactions simulées qui terminent avec un résultat positif.</dd></div>
-          <div><dt>Nombre de trades</dt><dd>Nombre de positions ouvertes puis fermées pendant la simulation.</dd></div>
-          <div><dt>Ratio gains / pertes (PF)</dt><dd>Gains cumulés divisés par pertes cumulées. Au-dessus de 1, les gains cumulés dépassent les pertes sur ce test.</dd></div>
-        </dl>
-      </details>
       <div class="backtest-warning">Résultats historiques simulés : ils n'incluent pas toutes les conditions réelles et ne garantissent pas les résultats futurs.</div>
     </div>
   </div>
@@ -234,26 +219,6 @@ canvas{width:100%;display:block}
         <div class="it"><div class="l">Solde simulé</div><div class="v" id="equity">10000.00</div></div>
         <div class="it"><div class="l">Résultat réalisé</div><div class="v" id="realized">0.00</div></div>
         <div class="it"><div class="l">Positions</div><div class="v" id="nPos">0</div></div>
-      </div>
-    </div>
-
-    <div class="card">
-      <h2>Paramètres stratégie live</h2>
-      <div class="row">
-        <label style="font-size:12px;color:var(--dim)">RSI période
-          <input id="rsiPeriod" type="number" value="14" min="2" max="100" style="width:64px;margin-left:4px"></label>
-        <label style="font-size:12px;color:var(--dim)">Survente
-          <input id="rsiOversold" type="number" value="30" min="5" max="50" style="width:60px;margin-left:4px"></label>
-        <label style="font-size:12px;color:var(--dim)">Surachat
-          <input id="rsiOverbought" type="number" value="70" min="50" max="95" style="width:60px;margin-left:4px"></label>
-        <label style="font-size:12px;color:var(--dim)">Sortie
-          <input id="rsiExit" type="number" value="50" min="30" max="80" style="width:60px;margin-left:4px"></label>
-      </div>
-      <div class="row" style="margin-top:8px">
-        <label style="font-size:12px;color:var(--dim)">Moyenne courte
-          <input id="maShort" type="number" value="20" min="2" max="200" style="width:64px;margin-left:4px"></label>
-        <label style="font-size:12px;color:var(--dim)">Moyenne longue
-          <input id="maLong" type="number" value="50" min="5" max="500" style="width:64px;margin-left:4px"></label>
       </div>
     </div>
 
@@ -310,6 +275,9 @@ const SUBMARKET_FAMILY = {
 };
 let SYMBOL_NAMES = {};
 const BUFFER_MAX = 600;
+const RSI_SIGNAL_GRANULARITY = 60;
+const MA_SIGNAL_GRANULARITY = 300;
+const SIGNAL_HISTORY_COUNT = 100;
 
 /* ════════════════════════════════════════════════════════════════════════════
    ÉTAT
@@ -320,9 +288,13 @@ const S = {
   prices: {},          // symbol -> [prices]
   last: {},            // symbol -> {price, prev, time}
   candles: [],         // OHLC candles for the selected symbol
+  signalCandles: {},   // symbol -> timeframe -> OHLC candles for signal analysis
+  signalHistoryQueue: [],
+  signalHistoryRequests: new Map(),
+  signalHistoryLoaded: {},
+  activeSignals: {},   // one consolidated signal per open symbol position
   chartGranularity: 60,
   chartRequestId: null,
-  maSpread: {},        // symbol -> previous SMA spread
   positions: {},       // symbol -> {dir, entry, time}
   signals: [],
   selected: "R_75",
@@ -380,13 +352,19 @@ function connectWS() {
     S.forgottenSubscriptionIds.clear();
     fetchHistory(S.selected);
     fetchCandles(S.selected);
-    if (S.subscribed.size) subscribeSymbolBatches([...S.subscribed]);
+    if (S.subscribed.size) {
+      const symbols = [...S.subscribed];
+      subscribeSymbolBatches(symbols);
+      fetchSignalHistories(symbols);
+    }
   };
   ws.onclose = () => {
     S.connected = false;
     S.subscriptionIds.clear();
     S.subscriptionRequests.clear();
     S.forgottenSubscriptionIds.clear();
+    S.signalHistoryQueue = [];
+    S.signalHistoryRequests.clear();
     S.chartRequestId = null;
     if (S.heartbeat) clearInterval(S.heartbeat);
     S.heartbeat = null;
@@ -398,6 +376,13 @@ function connectWS() {
   ws.onmessage = (e) => {
     let msg; try { msg = JSON.parse(e.data); } catch { return; }
     if (msg.error) {
+      const historyRequest = S.signalHistoryRequests.get(msg.req_id);
+      if (historyRequest) {
+        S.signalHistoryRequests.delete(msg.req_id);
+        log(`Historique ${historyRequest.granularity / 60} min indisponible pour ${historyRequest.symbol} : ${msg.error.message}`, "err");
+        pumpSignalHistory();
+        return;
+      }
       const request = S.subscriptionRequests.get(msg.req_id);
       if (request?.state === "active") {
         request.symbols.forEach(sym => S.subscribed.delete(sym));
@@ -431,6 +416,7 @@ function connectWS() {
       }
     }
     else if (msg.msg_type === "candles" && Array.isArray(msg.candles) && msg.echo_req) {
+      if (handleSignalHistory(msg)) return;
       const sym = msg.echo_req.ticks_history;
       if (msg.req_id !== S.chartRequestId || sym !== S.selected ||
           Number(msg.echo_req.granularity) !== S.chartGranularity) return;
@@ -487,6 +473,76 @@ function subscribeSymbolBatches(symbols) {
   }
 }
 
+function fetchSignalHistories(symbols) {
+  S.signalHistoryQueue = [];
+  S.signalHistoryRequests.clear();
+  S.signalHistoryLoaded = {};
+  for (const sym of symbols) {
+    if (!S.signalCandles[sym]) S.signalCandles[sym] = {};
+    S.signalHistoryLoaded[sym] = new Set();
+    for (const granularity of [RSI_SIGNAL_GRANULARITY, MA_SIGNAL_GRANULARITY]) {
+      S.signalHistoryQueue.push({ symbol: sym, granularity });
+      if (!S.signalCandles[sym][granularity]) S.signalCandles[sym][granularity] = [];
+    }
+  }
+  pumpSignalHistory();
+}
+
+function pumpSignalHistory() {
+  while (S.signalHistoryQueue.length && S.signalHistoryRequests.size < 4) {
+    const request = S.signalHistoryQueue.shift();
+    const reqId = send({
+      ticks_history: request.symbol,
+      adjust_start_time: 1,
+      count: SIGNAL_HISTORY_COUNT,
+      end: "latest",
+      granularity: request.granularity,
+      style: "candles",
+    });
+    if (reqId === null) {
+      S.signalHistoryQueue.unshift(request);
+      return;
+    }
+    S.signalHistoryRequests.set(reqId, request);
+  }
+}
+
+function handleSignalHistory(msg) {
+  const request = S.signalHistoryRequests.get(msg.req_id);
+  if (!request) return false;
+  S.signalHistoryRequests.delete(msg.req_id);
+  if (S.subscribed.has(request.symbol)) {
+    const history = msg.candles.map(candle => ({
+      epoch: Number(candle.epoch),
+      open: Number(candle.open),
+      high: Number(candle.high),
+      low: Number(candle.low),
+      close: Number(candle.close),
+    })).filter(candle => Object.values(candle).every(Number.isFinite));
+    if (!history.length) {
+      log(`Historique ${request.granularity / 60} min vide pour ${request.symbol}`, "err");
+      pumpSignalHistory();
+      return true;
+    }
+    const liveCandles = S.signalCandles[request.symbol][request.granularity] || [];
+    const candlesByEpoch = new Map(history.map(candle => [candle.epoch, candle]));
+    for (const candle of liveCandles) {
+      const historical = candlesByEpoch.get(candle.epoch);
+      candlesByEpoch.set(candle.epoch, historical ? {
+        ...historical,
+        high: Math.max(historical.high, candle.high),
+        low: Math.min(historical.low, candle.low),
+        close: candle.close,
+      } : candle);
+    }
+    S.signalCandles[request.symbol][request.granularity] =
+      [...candlesByEpoch.values()].sort((a, b) => a.epoch - b.epoch).slice(-200);
+    S.signalHistoryLoaded[request.symbol].add(request.granularity);
+  }
+  pumpSignalHistory();
+  return true;
+}
+
 function subscribeAllMarkets() {
   if (S.subscribed.size) {
     log("La simulation suit déjà tous les indices disponibles");
@@ -503,6 +559,7 @@ function subscribeAllMarkets() {
   }
   symbols.forEach(sym => S.subscribed.add(sym));
   subscribeSymbolBatches(symbols);
+  fetchSignalHistories(symbols);
   fetchCandles(S.selected);
   renderMarkets();
   log(`Simulation démarrée sur ${symbols.length} indices; préparation des historiques RSI/MA`, "ok");
@@ -530,6 +587,8 @@ function unsubscribeAllMarkets() {
     send({ forget: subscriptionId });
   }
   S.subscriptionIds.clear();
+  S.signalHistoryQueue = [];
+  S.signalHistoryRequests.clear();
   renderMarkets();
   log(`Suivi arrêté; ${closedCount} position(s) fermée(s) au dernier cours connu`, "ok");
 }
@@ -541,14 +600,17 @@ function handleTick(tick) {
   const sym = tick.symbol;
   if (!S.prices[sym]) S.prices[sym] = [];
   const price = Number(tick.quote);
+  const epoch = Number(tick.epoch);
+  if (!Number.isFinite(price) || !Number.isFinite(epoch)) return;
   const arr = S.prices[sym];
   arr.push(price);
   if (arr.length > BUFFER_MAX) arr.shift();
 
   const prev = S.last[sym] ? S.last[sym].price : price;
-  S.last[sym] = { price, prev, time: Date.now() };
+  S.last[sym] = { price, prev, time: Date.now(), epoch };
 
-  evaluateStrategies(sym, price);
+  updateSignalCandles(tick);
+  manageOpenPosition(sym, price);
   if (sym === S.selected) updateCurrentCandle(tick);
   updateMarketQuote(sym);
   if (S.positions[sym]) updatePositionRow(sym);
@@ -572,49 +634,155 @@ function updateCurrentCandle(tick) {
   if (S.candles.length > 180) S.candles.shift();
 }
 
-/* Évalue RSI + MA, génère signaux et gère la position simulée */
-function evaluateStrategies(sym, price) {
-  const arr = S.prices[sym];
-  const p = S.params;
-  const r = rsi(arr, p.rsiPeriod);
-  const sShort = sma(arr, p.maShort);
-  const sLong = sma(arr, p.maLong);
+function updateSignalCandles(tick) {
+  const sym = tick.symbol;
+  const price = Number(tick.quote);
+  const epoch = Number(tick.epoch);
+  if (!S.subscribed.has(sym)) return;
+  if (!S.signalCandles[sym]) S.signalCandles[sym] = {};
+  const closedGranularities = new Set();
+  for (const granularity of [RSI_SIGNAL_GRANULARITY, MA_SIGNAL_GRANULARITY]) {
+    if (!S.signalCandles[sym][granularity]) S.signalCandles[sym][granularity] = [];
+    const candles = S.signalCandles[sym][granularity];
+    const bucket = Math.floor(epoch / granularity) * granularity;
+    const last = candles[candles.length - 1];
+    if (!last) {
+      candles.push({ epoch: bucket, open: price, high: price, low: price, close: price });
+    } else if (bucket < last.epoch) {
+      continue;
+    } else if (bucket === last.epoch) {
+      last.high = Math.max(last.high, price);
+      last.low = Math.min(last.low, price);
+      last.close = price;
+    } else {
+      closedGranularities.add(granularity);
+      candles.push({ epoch: bucket, open: price, high: price, low: price, close: price });
+      if (candles.length > 200) candles.shift();
+    }
+  }
+  const loaded = S.signalHistoryLoaded[sym];
+  if (closedGranularities.size &&
+      (loaded?.has(RSI_SIGNAL_GRANULARITY) || loaded?.has(MA_SIGNAL_GRANULARITY))) {
+    evaluateSignalBars(sym, closedGranularities, epoch);
+  }
+}
 
-  // ── RSI ──
-  if (r !== null) {
-    const pos = S.positions[sym];
-    if (r < p.rsiOversold && (!pos || pos.dir !== 1)) {
-      emitSignal(sym, "RSI réversion", 1, price, `RSI=${r.toFixed(1)} < ${p.rsiOversold} (survente)`, r);
-      openPosition(sym, 1, price);
-    } else if (r > p.rsiOverbought && (!pos || pos.dir !== -1)) {
-      emitSignal(sym, "RSI réversion", -1, price, `RSI=${r.toFixed(1)} > ${p.rsiOverbought} (surachat)`, r);
-      openPosition(sym, -1, price);
-    } else if (pos) {
-      // Sortie : RSI repasse au niveau de sortie
-      if (pos.dir === 1 && r >= p.rsiExit) closePosition(sym, price, "RSI retour au-dessus de " + p.rsiExit);
-      if (pos.dir === -1 && r <= p.rsiExit) closePosition(sym, price, "RSI retour sous " + p.rsiExit);
+function closedSignalCandles(sym, granularity, currentEpoch) {
+  const currentBucket = Math.floor(currentEpoch / granularity) * granularity;
+  return (S.signalCandles[sym]?.[granularity] || []).filter(candle => candle.epoch < currentBucket);
+}
+
+function evaluateSignalBars(sym, closedGranularities, currentEpoch) {
+  const p = S.params;
+  const loaded = S.signalHistoryLoaded[sym];
+  const rsiReady = loaded?.has(RSI_SIGNAL_GRANULARITY) || false;
+  const maReady = loaded?.has(MA_SIGNAL_GRANULARITY) || false;
+  const rsiCandles = rsiReady ? closedSignalCandles(sym, RSI_SIGNAL_GRANULARITY, currentEpoch) : [];
+  const maCandles = maReady ? closedSignalCandles(sym, MA_SIGNAL_GRANULARITY, currentEpoch) : [];
+  const rsiCloses = rsiCandles.map(candle => candle.close);
+  const maCloses = maCandles.map(candle => candle.close);
+  const currentRsi = rsi(rsiCloses, p.rsiPeriod);
+  const previousRsi = rsi(rsiCloses.slice(0, -1), p.rsiPeriod);
+  const shortMa = sma(maCloses, p.maShort);
+  const longMa = sma(maCloses, p.maLong);
+  const previousShortMa = sma(maCloses.slice(0, -1), p.maShort);
+  const previousLongMa = sma(maCloses.slice(0, -1), p.maLong);
+  const candidates = [];
+
+  const position = S.positions[sym];
+  if (closedGranularities.has(RSI_SIGNAL_GRANULARITY) && currentRsi !== null &&
+      position?.strategy.includes("RSI")) {
+    if (position.dir > 0 && currentRsi >= p.rsiExit) {
+      closePosition(sym, S.last[sym].price, `RSI retour au-dessus de ${p.rsiExit}`);
+    } else if (position.dir < 0 && currentRsi <= p.rsiExit) {
+      closePosition(sym, S.last[sym].price, `RSI retour sous ${p.rsiExit}`);
     }
   }
 
-  // ── MA crossover ──
-  if (sShort !== null && sLong !== null) {
-    const prevSignals = S.maSpread[sym];
-    const crossUp = prevSignals !== undefined && prevSignals <= 0 && sShort > sLong;
-    const crossDown = prevSignals !== undefined && prevSignals >= 0 && sShort < sLong;
-    S.maSpread[sym] = sShort - sLong;
-    if (crossUp) emitSignal(sym, "Croisement MA", 1, price, `SMA${p.maShort} croise au-dessus de SMA${p.maLong}`, null);
-    if (crossDown) emitSignal(sym, "Croisement MA", -1, price, `SMA${p.maShort} croise sous SMA${p.maLong}`, null);
+  if (rsiReady && closedGranularities.has(RSI_SIGNAL_GRANULARITY) &&
+      currentRsi !== null && previousRsi !== null) {
+    if (previousRsi >= p.rsiOversold && currentRsi < p.rsiOversold) {
+      candidates.push({ direction: 1, strategy: "RSI réversion", reason: `RSI=${currentRsi.toFixed(1)} < ${p.rsiOversold} (survente)` });
+    } else if (previousRsi <= p.rsiOverbought && currentRsi > p.rsiOverbought) {
+      candidates.push({ direction: -1, strategy: "RSI réversion", reason: `RSI=${currentRsi.toFixed(1)} > ${p.rsiOverbought} (surachat)` });
+    }
   }
+
+  if (maReady && closedGranularities.has(MA_SIGNAL_GRANULARITY) &&
+      shortMa !== null && longMa !== null && previousShortMa !== null && previousLongMa !== null) {
+    if (previousShortMa <= previousLongMa && shortMa > longMa) {
+      candidates.push({ direction: 1, strategy: "Croisement MA", reason: `SMA${p.maShort} croise au-dessus de SMA${p.maLong}` });
+    } else if (previousShortMa >= previousLongMa && shortMa < longMa) {
+      candidates.push({ direction: -1, strategy: "Croisement MA", reason: `SMA${p.maShort} croise sous SMA${p.maLong}` });
+    }
+  }
+  if (!candidates.length) return;
+  if (candidates.some(candidate => candidate.direction !== candidates[0].direction)) {
+    log(`Signaux RSI/MA opposés pour ${sym} : signal ignoré`, "err");
+    return;
+  }
+
+  const direction = candidates[0].direction;
+  const maTrend = maReady && shortMa !== null && longMa !== null ? Math.sign(shortMa - longMa) : 0;
+  const rsiConfirms = rsiReady && currentRsi !== null &&
+    (direction > 0 ? currentRsi < p.rsiOversold : currentRsi > p.rsiOverbought);
+  const combined = candidates.length > 1 ||
+    (candidates[0].strategy === "RSI réversion" && maTrend === direction) ||
+    (candidates[0].strategy === "Croisement MA" && rsiConfirms);
+  const strategy = combined ? "RSI + MA" : candidates[0].strategy;
+  const entry = S.last[sym]?.price;
+
+  if (S.positions[sym]?.dir === direction) {
+    mergeSignalConfirmation(sym, strategy);
+    return;
+  }
+  if (!Number.isFinite(entry) || entry <= 0) {
+    log(`Signal ${strategy} ignoré pour ${sym} : prix d'entrée invalide`, "err");
+    return;
+  }
+
+  if (S.positions[sym]) closePosition(sym, entry, "signal inverse");
+  const signal = {
+    sym,
+    strategy,
+    dir: direction,
+    price: entry,
+    timeframe: combined ? "1 min + 5 min" : strategy === "RSI réversion" ? "1 min" : "5 min",
+    reason: candidates.map(candidate => candidate.reason).join(" · "),
+    rsi: currentRsi,
+    confirmations: [],
+    t: Date.now(),
+  };
+  openPosition(sym, signal);
+  emitSignal(signal);
+}
+
+function mergeSignalConfirmation(sym, strategy) {
+  const signal = S.activeSignals[sym];
+  if (!signal || signal.strategy === strategy || signal.confirmations.includes(strategy)) return;
+  signal.confirmations.push(strategy);
+  renderSignals();
 }
 
 /* ════════════════════════════════════════════════════════════════════════════
    POSITIONS SIMULÉES
    ════════════════════════════════════════════════════════════════════════════ */
-function openPosition(sym, dir, price) {
-  if (S.positions[sym]) closePosition(sym, price, "inversion");
-  S.positions[sym] = { dir, entry: price, lastPrice: price, time: Date.now() };
-  log(`▶ OUVERTURE ${dir > 0 ? "LONG" : "SHORT"} ${sym} @ ${price}`, "ok");
+function openPosition(sym, signal) {
+  S.positions[sym] = {
+    dir: signal.dir,
+    entry: signal.price,
+    lastPrice: signal.price,
+    time: signal.t,
+    strategy: signal.strategy,
+  };
+  log(`▶ OUVERTURE ${signal.dir > 0 ? "LONG" : "SHORT"} ${sym} @ ${signal.price}`, "ok");
   renderPositions();
+}
+
+function manageOpenPosition(sym, price) {
+  const position = S.positions[sym];
+  if (!position) return;
+  position.lastPrice = price;
 }
 
 function closePosition(sym, price, reason) {
@@ -627,16 +795,20 @@ function closePosition(sym, price, reason) {
   log(`■ FERMETURE ${sym} @ ${price} — PnL ${formatMoney(pnl)} (${(pnlPct*100).toFixed(2)}%) — ${reason}`,
       pnl >= 0 ? "ok" : "err");
   delete S.positions[sym];
+  const signal = S.activeSignals[sym];
+  if (signal) {
+    signal.closedAt = Date.now();
+    signal.closeReason = reason;
+    delete S.activeSignals[sym];
+  }
   renderPositions();
+  renderSignals();
 }
 
-/* ════════════════════════════════════════════════════════════════════════════
-   SIGNAUX
-   ════════════════════════════════════════════════════════════════════════════ */
-function emitSignal(sym, strategy, dir, price, reason, rsiVal) {
-  const sig = { sym, strategy, dir, price, reason, rsi: rsiVal, t: Date.now() };
-  S.signals.unshift(sig);
+function emitSignal(signal) {
+  S.signals.unshift(signal);
   if (S.signals.length > 60) S.signals.pop();
+  S.activeSignals[signal.sym] = signal;
   renderSignals();
 }
 
@@ -793,14 +965,14 @@ function updatePositionRow(sym) {
     .find(item => item.dataset.position === sym);
   const position = S.positions[sym];
   if (!row || !position) return;
-  const price = S.last[sym]?.price || position.lastPrice || position.entry;
-  position.lastPrice = price;
+  const price = S.last[sym]?.price || position.entry;
   const pnlPct = (price - position.entry) / position.entry * position.dir;
   const pnl = pnlPct * S.cash;
   row.cells[3].textContent = formatPrice(price);
   row.cells[4].textContent = `${formatMoney(pnl)} (${(pnlPct * 100).toFixed(2)}%)`;
   row.cells[4].className = pnl >= 0 ? "pos" : "neg";
 }
+
 function renderSignals() {
   const el = document.getElementById("signals");
   if (!S.signals.length) { el.innerHTML = '<div class="empty">En attente de signaux…</div>'; return; }
@@ -808,9 +980,10 @@ function renderSignals() {
     const cls = s.dir > 0 ? "long" : "short";
     const time = new Date(s.t).toLocaleTimeString("fr-FR");
     return `<div class="sig ${cls}">
-      <div class="sh"><strong>${s.dir>0?"▲ HAUSSE":"▼ BAISSE"} · ${s.sym}</strong><span class="t">${time}</span></div>
-      <div>${s.strategy}${s.rsi!==null && s.rsi!==undefined ? ' · RSI '+s.rsi.toFixed(1) : ''}</div>
-      <div class="r">${s.reason}</div>
+      <div class="sh"><strong>${s.dir>0?"▲ HAUSSE":"▼ BAISSE"} · ${escapeHtml(s.sym)}</strong><span class="t">${time}${s.closedAt ? " · fermé" : ""}</span></div>
+      <div>${escapeHtml(s.strategy)} · ${escapeHtml(s.timeframe)}${s.rsi!==null && s.rsi!==undefined ? ' · RSI '+s.rsi.toFixed(1) : ''}</div>
+      ${s.confirmations.length ? `<div class="r">Confirmé aussi par : ${s.confirmations.map(escapeHtml).join(", ")}</div>` : ""}
+      <div class="r">${escapeHtml(s.reason)}${s.closeReason ? ` · ${escapeHtml(s.closeReason)}` : ""}</div>
     </div>`;
   }).join("");
 }
@@ -989,7 +1162,19 @@ async function runBacktest() {
     const m = j.metrics;
     const pf = (m.profit_factor === Infinity || m.profit_factor > 9999) ? "∞" :
       (Number.isFinite(m.profit_factor) ? m.profit_factor.toFixed(2) : "—");
-    const strategyName = strat === "croisement_ma" ? "Croisement des moyennes" : "Réversion RSI";
+    const strategyName = {
+      croisement_ma: "Croisement des moyennes",
+      rsi_ma: "Confluence RSI + MA",
+      rsi_reversion: "Réversion RSI",
+    }[strat] || "Réversion RSI";
+    const tradeRows = (j.trades || []).map(trade => `
+      <tr>
+        <td>${trade.direction > 0 ? "LONG" : "SHORT"}</td>
+        <td>${formatPrice(trade.entry_price)}</td>
+        <td>${formatPrice(trade.exit_price)}</td>
+        <td class="${trade.pnl >= 0 ? "pos" : "neg"}">${trade.pnl >= 0 ? "+" : ""}${trade.pnl.toFixed(2)}</td>
+      </tr>
+    `).join("");
     out.innerHTML = `
       <div class="kpi" style="margin-bottom:10px">
         <div class="it"><div class="l">Rendement annualisé</div><div class="v ${m.cagr>=0?'pos':'neg'}">${(m.cagr*100).toFixed(1)}%</div></div>
@@ -1000,6 +1185,8 @@ async function runBacktest() {
         <div class="it"><div class="l">Ratio gains / pertes</div><div class="v">${pf}</div></div>
       </div>
       <div style="font-size:11px;color:var(--dim)">${escapeHtml(j.symbol)} · ${strategyName} · ${j.n_bars} bougies · ${j.first_date} → ${j.last_date}</div>
+      ${tradeRows ? `<h3 style="margin-top:14px;font-size:13px">Dernières transactions</h3>
+        <div style="overflow-x:auto"><table><tr><th>Sens</th><th>Entrée</th><th>Sortie</th><th>PnL</th></tr>${tradeRows}</table></div>` : ""}
     `;
   } catch (e) {
     out.innerHTML = `<div class="empty" style="color:var(--red)">Erreur : ${e}</div>`;
@@ -1052,14 +1239,6 @@ function init() {
   };
   document.getElementById("btnBacktest").onclick = runBacktest;
   document.getElementById("applySimulationCapital").onclick = applySimulationCapital;
-
-  // Params live
-  ["rsiPeriod","rsiOversold","rsiOverbought","rsiExit","maShort","maLong"].forEach(id => {
-    document.getElementById(id).onchange = e => {
-      S.params[id] = parseFloat(e.target.value) || 0;
-      renderChart();
-    };
-  });
 
   // API chip status
   fetch(`${API_BASE}/api/health`).then(r => r.ok ? "OK" : "?")

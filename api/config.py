@@ -26,6 +26,14 @@ class handler(BaseHTTPRequestHandler):
                     "overbought": 70,
                     "exit_level": 50,
                     "description": "Réversion à la moyenne sur RSI de Wilder"
+                },
+                "rsi_ma": {
+                    "rsi_period": 14,
+                    "oversold": 30,
+                    "overbought": 70,
+                    "short_window": 20,
+                    "long_window": 50,
+                    "description": "Signaux RSI confirmés par un croisement de moyennes mobiles"
                 }
             },
             "symbols_hint": ["R_10", "R_25", "R_50", "R_75", "R_100",

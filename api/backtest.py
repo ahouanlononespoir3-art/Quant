@@ -4,7 +4,7 @@ Query params :
     symbol      : ex R_75, R_50, JD10, CRASH1000 (défaut R_75)
     granularity : 60, 300, 900, 3600... (défaut 3600)
     count       : nombre de bougies, max 5000 (défaut 2000)
-    strategy    : croisement_ma | rsi_reversion (défaut rsi_reversion)
+    strategy    : croisement_ma | rsi_reversion | rsi_ma (défaut rsi_reversion)
 """
 
 import json
@@ -21,7 +21,7 @@ import pandas as pd  # noqa: E402
 from quant.backtest import Backtest  # noqa: E402
 from quant.deriv import DerivClient, DerivError  # noqa: E402
 from quant.strategy import (MACrossoverStrategy,  # noqa: E402
-                            RSIReversionStrategy)
+                            RSIReversionStrategy, RSIMACrossoverStrategy)
 
 
 def build_strategy(data, name: str, params: dict):
@@ -29,10 +29,20 @@ def build_strategy(data, name: str, params: dict):
         return MACrossoverStrategy(data,
                                    params.get("short_window", 20),
                                    params.get("long_window", 50))
+    if name == "rsi_ma":
+        return RSIMACrossoverStrategy(
+            data,
+            rsi_period=params.get("rsi_period", 14),
+            oversold=params.get("oversold", 30.0),
+            overbought=params.get("overbought", 70.0),
+            short_window=params.get("short_window", 20),
+            long_window=params.get("long_window", 50),
+        )
     return RSIReversionStrategy(data,
-                                params.get("rsi_period", 14),
-                                params.get("oversold", 30.0),
-                                params.get("exit_level", 50.0))
+                                period=params.get("rsi_period", 14),
+                                oversold=params.get("oversold", 30.0),
+                                exit_level=params.get("exit_level", 50.0),
+                                overbought=params.get("overbought", 70.0))
 
 
 def run_backtest(symbol: str, granularity: int, count: int,
@@ -98,7 +108,7 @@ class handler(BaseHTTPRequestHandler):
 
         params = {}
         for k in ("short_window", "long_window", "rsi_period", "oversold",
-                  "exit_level", "commission", "slippage"):
+                  "overbought", "exit_level", "commission", "slippage"):
             if k in q:
                 try:
                     params[k] = float(q[k][0])

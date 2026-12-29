@@ -63,8 +63,6 @@ class Position:
     unrealized_pnl: float = 0.0
     unrealized_pnl_pct: float = 0.0
     size: float = 1.0
-    stop_loss: float = 0.0
-    take_profit: float = 0.0
 
 
 @dataclass
@@ -195,8 +193,6 @@ class LiveEngine:
             unrealized_pnl=0.0,
             unrealized_pnl_pct=0.0,
             size=self._cash * 1.0 / price,
-            stop_loss=0.0,
-            take_profit=0.0,
         )
         self._push_event("position_opened", {
             "symbol": symbol,

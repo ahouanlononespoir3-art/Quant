@@ -6,7 +6,8 @@ from quant.indicators import sma, ema, rsi, macd, bollinger, atr, volatility
 from quant.live_engine import LiveEngine, SignalEvent, Position, TickBuffer
 from quant.metrics import (cagr, max_drawdown, sharpe_ratio, sortino_ratio,
                             summary_stats, win_rate)
-from quant.strategy import (MACrossoverStrategy, RSIReversionStrategy, Strategy)
+from quant.strategy import (MACrossoverStrategy, RSIReversionStrategy,
+                            RSIMACrossoverStrategy, Strategy)
 from quant.backtest import Backtest, Trade, TradeLog
 
 __all__ = [
@@ -23,6 +24,7 @@ __all__ = [
     "summary_stats", "win_rate",
     # Strategy
     "Strategy", "MACrossoverStrategy", "RSIReversionStrategy",
+    "RSIMACrossoverStrategy",
     # Backtest
     "Backtest", "Trade", "TradeLog",
 ]
